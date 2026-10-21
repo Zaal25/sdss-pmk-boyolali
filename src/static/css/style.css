@@ -1,0 +1,362 @@
+:root {
+  --bg-primary: #f8fafc;
+  --bg-card: #ffffff;
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --border-color: #e2e8f0;
+  
+  --risk-high: #ef4444;
+  --risk-high-bg: #fee2e2;
+  --risk-med: #f59e0b;
+  --risk-med-bg: #fef3c7;
+  --risk-low: #10b981;
+  --risk-low-bg: #d1fae5;
+
+  --primary: #3b82f6;
+  --primary-dark: #1d4ed8;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text-main);
+  background-color: var(--bg-primary);
+  overflow: hidden;
+}
+
+.app-container {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+}
+
+/* Sidebar Styles */
+.sidebar {
+  width: 440px;
+  background-color: var(--bg-card);
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  overflow-y: auto;
+  box-shadow: 4px 0 16px rgba(0,0,0,0.03);
+  z-index: 1000;
+}
+
+.sidebar-header {
+  margin-bottom: 20px;
+}
+
+.badge-title {
+  display: inline-block;
+  background-color: #eff6ff;
+  color: var(--primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+
+.sidebar-header h1 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--text-main);
+}
+
+.subtitle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+/* Stats Grid */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.stat-card {
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.stat-label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.stat-value {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin: 4px 0;
+  color: var(--text-main);
+}
+
+.stat-value.stat-danger {
+  color: var(--risk-high);
+}
+
+.stat-value.stat-primary {
+  color: var(--primary);
+}
+
+.stat-unit {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+/* Detail Section */
+.detail-section {
+  flex: 1;
+}
+
+.placeholder-msg {
+  background-color: #f1f5f9;
+  border: 2px dashed #cbd5e1;
+  border-radius: 14px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.icon-click {
+  font-size: 2rem;
+  margin-bottom: 8px;
+}
+
+.kecamatan-detail {
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.03);
+}
+
+.hidden {
+  display: none !important;
+}
+
+.kecamatan-detail.hidden {
+  display: none;
+}
+
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.detail-header h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.kode-tag {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-family: monospace;
+}
+
+.risk-badge {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+}
+
+.risk-badge.badge-tinggi {
+  background: var(--risk-high-bg);
+  color: var(--risk-high);
+}
+
+.risk-badge.badge-sedang {
+  background: var(--risk-med-bg);
+  color: #b45309;
+}
+
+.risk-badge.badge-rendah {
+  background: var(--risk-low-bg);
+  color: var(--risk-low);
+}
+
+/* Score Bar */
+.score-container {
+  margin-bottom: 16px;
+}
+
+.score-bar-bg {
+  height: 8px;
+  background-color: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.score-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease, background-color 0.3s ease;
+}
+
+.score-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* Metrics List */
+.metrics-list {
+  background: #f8fafc;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.82rem;
+  margin-bottom: 16px;
+}
+
+.metric-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid #edf2f7;
+}
+
+.metric-row:last-child {
+  border-bottom: none;
+}
+
+/* XAI & DSS Boxes */
+.xai-box {
+  background-color: #f0fdf4;
+  border-left: 4px solid #22c55e;
+  border-radius: 0 10px 10px 0;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.xai-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  margin-bottom: 6px;
+  color: #15803d;
+}
+
+.xai-badge {
+  background: #22c55e;
+  color: white;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.xai-desc {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #1e293b;
+}
+
+.dss-box {
+  background-color: #eff6ff;
+  border-left: 4px solid var(--primary);
+  border-radius: 0 10px 10px 0;
+  padding: 12px;
+}
+
+.dss-title {
+  font-size: 0.8rem;
+  margin-bottom: 6px;
+  color: var(--primary-dark);
+}
+
+.dss-desc {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #1e293b;
+}
+
+.sidebar-footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Map Wrapper */
+.map-wrapper {
+  flex: 1;
+  position: relative;
+  height: 100%;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+}
+
+/* Map Legend */
+.map-legend {
+  position: absolute;
+  bottom: 28px;
+  right: 28px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 14px 18px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+  z-index: 999;
+  font-size: 0.8rem;
+}
+
+.map-legend h4 {
+  font-size: 0.82rem;
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.legend-item:last-child {
+  margin-bottom: 0;
+}
+
+.legend-color {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-block;
+  border: 1px solid rgba(0,0,0,0.15);
+}
+
+.color-tinggi { background-color: #ef4444; }
+.color-sedang { background-color: #f59e0b; }
+.color-rendah { background-color: #10b981; }

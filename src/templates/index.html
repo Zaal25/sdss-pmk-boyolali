@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SDSS AI - Zonasi Risiko PMK Boyolali</title>
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="badge-title">SPATIAL DSS + AI</div>
+        <h1>Zonasi Risiko PMK Sapi</h1>
+        <p class="subtitle">Kabupaten Boyolali (22 Kecamatan)</p>
+      </div>
+
+      <!-- Quick Metrics Summary -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">Total Populasi</span>
+          <span class="stat-value" id="kpi-populasi">-</span>
+          <span class="stat-unit">ekor sapi</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Total Kasus</span>
+          <span class="stat-value stat-danger" id="kpi-kasus">-</span>
+          <span class="stat-unit">terkonfirmasi</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Cakupan Vaksin</span>
+          <span class="stat-value stat-primary" id="kpi-vaksin">-%</span>
+          <span class="stat-unit">rata-rata</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Zona Merah (Tinggi)</span>
+          <span class="stat-value stat-danger" id="kpi-tinggi">-</span>
+          <span class="stat-unit">kecamatan</span>
+        </div>
+      </div>
+
+      <!-- Detail Card (Selected Kecamatan) -->
+      <div class="detail-section" id="detail-section">
+        <div class="placeholder-msg" id="placeholder-msg">
+          <div class="icon-click">👉</div>
+          <p><strong>Klik salah satu kecamatan pada peta</strong> untuk melihat detail risiko, penjelasan AI (XAI), dan rekomendasi intervensi.</p>
+        </div>
+
+        <div class="kecamatan-detail hidden" id="kecamatan-detail">
+          <div class="detail-header">
+            <div>
+              <h2 id="detail-nama">Nama Kecamatan</h2>
+              <span class="kode-tag" id="detail-kode">Kode: -</span>
+            </div>
+            <div class="risk-badge" id="detail-risk-badge">Tinggi</div>
+          </div>
+
+          <div class="score-container">
+            <div class="score-bar-bg">
+              <div class="score-bar-fill" id="score-bar"></div>
+            </div>
+            <div class="score-text">
+              <span>Risk Score AI: <strong id="detail-score">0.00</strong></span>
+              <span class="scale-info">(Skala 0.00 - 1.00)</span>
+            </div>
+          </div>
+
+          <div class="metrics-list">
+            <div class="metric-row">
+              <span>Populasi Sapi:</span>
+              <strong id="detail-populasi">-</strong>
+            </div>
+            <div class="metric-row">
+              <span>Kasus Terkonfirmasi:</span>
+              <strong id="detail-kasus">-</strong>
+            </div>
+            <div class="metric-row">
+              <span>Cakupan Vaksinasi:</span>
+              <strong id="detail-vaksin">-%</strong>
+            </div>
+            <div class="metric-row">
+              <span>Kepadatan Ternak:</span>
+              <strong id="detail-kepadatan">- ekor/km²</strong>
+            </div>
+            <div class="metric-row">
+              <span>Curah Hujan Rata-rata:</span>
+              <strong id="detail-hujan">- mm</strong>
+            </div>
+          </div>
+
+          <!-- Explainable AI (XAI) Box -->
+          <div class="xai-box">
+            <div class="xai-title">
+              <span class="xai-badge">XAI</span>
+              <strong>Faktor Pendorong Risiko (AI Explanation)</strong>
+            </div>
+            <p id="detail-xai" class="xai-desc">-</p>
+          </div>
+
+          <!-- Decision Support Recommendation -->
+          <div class="dss-box">
+            <div class="dss-title">
+              <strong>💡 Rekomendasi Keputusan (SDSS)</strong>
+            </div>
+            <p id="detail-dss" class="dss-desc">-</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <span>Design Science Research (DSR) &bull; Proyek TA SDSS Boyolali</span>
+      </div>
+    </aside>
+
+    <!-- Map Container -->
+    <main class="map-wrapper">
+      <div id="map"></div>
+
+      <!-- Legend -->
+      <div class="map-legend">
+        <h4>Tingkat Risiko PMK</h4>
+        <div class="legend-item">
+          <span class="legend-color color-tinggi"></span>
+          <span>Risiko Tinggi (Skor &gt; 0.70)</span>
+        </div>
+        <div class="legend-item">
+          <span class="legend-color color-sedang"></span>
+          <span>Risiko Sedang (0.40 - 0.70)</span>
+        </div>
+        <div class="legend-item">
+          <span class="legend-color color-rendah"></span>
+          <span>Risiko Rendah (&lt; 0.40)</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

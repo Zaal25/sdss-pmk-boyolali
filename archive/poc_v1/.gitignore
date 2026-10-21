@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+data/sdss.db
+.venv/
+venv/
