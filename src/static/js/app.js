@@ -134,6 +134,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Explainable AI & DSS
     document.getElementById("detail-xai").textContent = p.faktor_penjelas_xai || "Analisis faktor risiko belum tersedia.";
+
+    // Render SHAP Feature Contributions (Top 3 Driver)
+    const shapBox = document.getElementById("detail-shap-container");
+    shapBox.innerHTML = "";
+    if (p.shap_contributions && p.shap_contributions.length > 0) {
+      p.shap_contributions.slice(0, 3).forEach(item => {
+        const chip = document.createElement("div");
+        chip.className = "shap-chip";
+        const isPos = item.shap_value >= 0;
+        const sign = isPos ? "+" : "";
+        const valClass = isPos ? "shap-val-pos" : "shap-val-neg";
+        chip.innerHTML = `<span>${item.label} (${item.value})</span><span class="${valClass}">${sign}${item.shap_value.toFixed(3)} SHAP</span>`;
+        shapBox.appendChild(chip);
+      });
+    }
+
     document.getElementById("detail-dss").textContent = generateDSSRecommendation(p.risk_level, p.kecamatan);
   }
 
@@ -147,6 +163,9 @@ document.addEventListener("DOMContentLoaded", () => {
       document.getElementById("kpi-tinggi").textContent = data.zonasi.tinggi;
       if (data.data_source) {
         document.getElementById("db-badge").textContent = `DB: ${data.data_source}`;
+      }
+      if (data.ai_engine) {
+        document.querySelector(".badge-title").textContent = `AI: ${data.ai_engine}`;
       }
     })
     .catch(err => console.error("Error fetching summary:", err));

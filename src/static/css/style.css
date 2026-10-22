@@ -292,6 +292,38 @@ body {
   font-size: 0.8rem;
   line-height: 1.45;
   color: #1e293b;
+  margin-bottom: 8px;
+}
+
+.shap-container {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(34, 197, 94, 0.4);
+}
+
+.shap-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.shap-val-pos {
+  color: #dc2626;
+  font-weight: 700;
+  font-family: monospace;
+}
+
+.shap-val-neg {
+  color: #16a34a;
+  font-weight: 700;
+  font-family: monospace;
 }
 
 .dss-box {

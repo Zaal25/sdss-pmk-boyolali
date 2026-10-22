@@ -1,0 +1,19 @@
+{
+  "r2_score": 0.9921,
+  "mae": 0.0126,
+  "rmse": 0.017,
+  "feature_importance": {
+    "kasus_pmk": 0.4017,
+    "kepadatan_ternak_km2": 0.168,
+    "cakupan_vaksin_pct": 0.1565,
+    "curah_hujan_mm": 0.1384,
+    "populasi_sapi": 0.1354
+  },
+  "features": [
+    "populasi_sapi",
+    "kasus_pmk",
+    "cakupan_vaksin_pct",
+    "curah_hujan_mm",
+    "kepadatan_ternak_km2"
+  ]
+}

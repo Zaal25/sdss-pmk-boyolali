@@ -9,6 +9,12 @@ try:
 except ImportError:
     HAS_DB_MODULE = False
 
+try:
+    from models.predict import predict_and_explain
+    HAS_AI_MODULE = True
+except ImportError:
+    HAS_AI_MODULE = False
+
 app = Flask(__name__, template_folder="templates", static_folder="static")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -73,6 +79,14 @@ def get_geojson():
         matched = pmk_data.get(kode) or pmk_data.get(nama)
         if matched:
             props.update(matched)
+            # Jalankan prediksi AI & SHAP secara real-time jika modul tersedia
+            if HAS_AI_MODULE:
+                ai_res = predict_and_explain(matched)
+                if ai_res:
+                    props["risk_score"] = ai_res["risk_score"]
+                    props["risk_level"] = ai_res["risk_level"]
+                    props["faktor_penjelas_xai"] = ai_res["xai_summary"]
+                    props["shap_contributions"] = ai_res["shap_contributions"]
         else:
             props.update({
                 "risk_level": "Tidak Diketahui",
@@ -107,6 +121,7 @@ def get_summary():
         "total_kasus_pmk": total_kasus,
         "rata_cakupan_vaksin": round(avg_vaksin, 1),
         "data_source": source,
+        "ai_engine": "Random Forest + SHAP XAI (Trained)" if HAS_AI_MODULE else "Simulasi",
         "zonasi": {
             "tinggi": zona_tinggi,
             "sedang": zona_sedang,
