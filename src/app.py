@@ -93,13 +93,13 @@ def get_summary():
     # Unique records by kode_kec
     unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
 
-    total_populasi = sum(r["populasi_sapi"] for r in unique_records)
-    total_kasus = sum(r["kasus_pmk"] for r in unique_records)
-    avg_vaksin = sum(r["cakupan_vaksin_pct"] for r in unique_records) / (len(unique_records) or 1)
+    total_populasi = sum(int(r["populasi_sapi"]) for r in unique_records)
+    total_kasus = sum(int(r["kasus_pmk"]) for r in unique_records)
+    avg_vaksin = sum(float(r["cakupan_vaksin_pct"]) for r in unique_records) / (len(unique_records) or 1)
     
-    zona_tinggi = sum(1 for r in unique_records if r["risk_level"] == "Tinggi")
-    zona_sedang = sum(1 for r in unique_records if r["risk_level"] == "Sedang")
-    zona_rendah = sum(1 for r in unique_records if r["risk_level"] == "Rendah")
+    zona_tinggi = sum(1 for r in unique_records if r.get("risk_level") == "Tinggi")
+    zona_sedang = sum(1 for r in unique_records if r.get("risk_level") == "Sedang")
+    zona_rendah = sum(1 for r in unique_records if r.get("risk_level") == "Rendah")
 
     return jsonify({
         "total_kecamatan": len(unique_records),

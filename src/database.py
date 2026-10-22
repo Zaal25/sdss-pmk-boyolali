@@ -21,10 +21,16 @@ DB_NAME = "sdss_pmk_boyolali"
 
 def get_connection(with_db=True):
     """Mendapatkan objek koneksi ke MySQL."""
-    cfg = DB_CONFIG.copy()
-    if with_db:
-        cfg["database"] = DB_NAME
-    return pymysql.connect(**cfg)
+    database = DB_NAME if with_db else None
+    return pymysql.connect(
+        host=str(DB_CONFIG["host"]),
+        port=int(DB_CONFIG["port"]),
+        user=str(DB_CONFIG["user"]),
+        password=str(DB_CONFIG["password"]),
+        charset=str(DB_CONFIG["charset"]),
+        cursorclass=DictCursor,
+        database=database
+    )
 
 
 def init_database():
@@ -70,7 +76,8 @@ def init_database():
         # 3. Seed / Migrasi data dari CSV jika tabel masih kosong
         cur.execute("SELECT COUNT(*) AS total FROM `kecamatan`;")
         res = cur.fetchone()
-        if res["total"] == 0 and CSV_FILE.exists():
+        total_kecamatan = res["total"] if isinstance(res, dict) and "total" in res else 0
+        if total_kecamatan == 0 and CSV_FILE.exists():
             print("[INIT] Melakukan seeding data awal 22 kecamatan dari CSV ke MySQL...")
             with open(CSV_FILE, mode="r", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
@@ -103,7 +110,10 @@ def init_database():
     conn.close()
 
 
-def fetch_pmk_records():
+from typing import Any, Dict, Optional
+
+
+def fetch_pmk_records() -> Optional[Dict[str, Dict[str, Any]]]:
     """Mengambil seluruh data gabungan kecamatan dan indikator PMK dari MySQL."""
     try:
         conn = get_connection(with_db=True)
@@ -128,11 +138,12 @@ def fetch_pmk_records():
             rows = cur.fetchall()
         conn.close()
         # Buat dictionary lookup berdasarkan kode dan nama
-        data = {}
+        data: Dict[str, Dict[str, Any]] = {}
         for r in rows:
-            r["risk_score"] = float(r["risk_score"])
-            data[r["kode_kec"].strip()] = r
-            data[r["kecamatan"].strip().lower()] = r
+            record = dict(r)
+            record["risk_score"] = float(record["risk_score"])
+            data[str(record["kode_kec"]).strip()] = record
+            data[str(record["kecamatan"]).strip().lower()] = record
         return data
     except Exception as e:
         print(f"[WARNING] Gagal membaca data dari MySQL ({e}), menggunakan fallback CSV...")
