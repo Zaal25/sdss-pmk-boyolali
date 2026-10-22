@@ -52,6 +52,13 @@ body {
   margin-bottom: 20px;
 }
 
+.badges-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
 .badge-title {
   display: inline-block;
   background-color: #eff6ff;
@@ -61,7 +68,17 @@ body {
   padding: 4px 10px;
   border-radius: 999px;
   letter-spacing: 0.5px;
-  margin-bottom: 8px;
+}
+
+.badge-db {
+  display: inline-block;
+  background-color: #f0fdf4;
+  color: #16a34a;
+  border: 1px solid #bbf7d0;
+  font-size: 0.70rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
 }
 
 .sidebar-header h1 {

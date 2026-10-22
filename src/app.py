@@ -3,6 +3,12 @@ import json
 from pathlib import Path
 from flask import Flask, jsonify, render_template
 
+try:
+    from database import fetch_pmk_records, init_database
+    HAS_DB_MODULE = True
+except ImportError:
+    HAS_DB_MODULE = False
+
 app = Flask(__name__, template_folder="templates", static_folder="static")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -11,16 +17,20 @@ DATA_FILE = BASE_DIR / "data" / "raw" / "data_pmk_boyolali_template.csv"
 
 
 def load_pmk_data():
-    """Membaca data atribut PMK 22 kecamatan dari file CSV."""
+    """Membaca data PMK 22 kecamatan dari MySQL, dengan fallback ke CSV."""
+    if HAS_DB_MODULE:
+        db_data = fetch_pmk_records()
+        if db_data:
+            return db_data, "MySQL (Laragon)"
+
+    # Fallback ke CSV jika MySQL tidak terhubung
     data = {}
     if DATA_FILE.exists():
         with open(DATA_FILE, mode="r", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
-                # Key by kode_kec and normalized kecamatan name for flexible matching
                 kode = row["kode_kec"].strip()
                 nama = row["kecamatan"].strip().lower()
-                
                 parsed_row = {
                     "kode_kec": row["kode_kec"],
                     "kecamatan": row["kecamatan"],
@@ -35,7 +45,7 @@ def load_pmk_data():
                 }
                 data[kode] = parsed_row
                 data[nama] = parsed_row
-    return data
+    return data, "CSV (Local File)"
 
 
 @app.route("/")
@@ -52,7 +62,7 @@ def get_geojson():
     with open(SPATIAL_FILE, mode="r", encoding="utf-8") as f:
         geojson = json.load(f)
 
-    pmk_data = load_pmk_data()
+    pmk_data, source = load_pmk_data()
 
     # Spatial Join sederhana di backend
     for feature in geojson.get("features", []):
@@ -79,9 +89,9 @@ def get_geojson():
 @app.route("/api/summary")
 def get_summary():
     """Menghitung ringkasan statistik Kabupaten Boyolali."""
-    pmk_data = load_pmk_data()
+    pmk_data, source = load_pmk_data()
     # Unique records by kode_kec
-    unique_records = {v["kode_kec"]: v for k, v in pmk_data.items() if "." in str(k)}.values()
+    unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
 
     total_populasi = sum(r["populasi_sapi"] for r in unique_records)
     total_kasus = sum(r["kasus_pmk"] for r in unique_records)
@@ -96,6 +106,7 @@ def get_summary():
         "total_populasi_sapi": total_populasi,
         "total_kasus_pmk": total_kasus,
         "rata_cakupan_vaksin": round(avg_vaksin, 1),
+        "data_source": source,
         "zonasi": {
             "tinggi": zona_tinggi,
             "sedang": zona_sedang,

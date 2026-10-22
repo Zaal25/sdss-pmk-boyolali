@@ -145,6 +145,9 @@ document.addEventListener("DOMContentLoaded", () => {
       document.getElementById("kpi-kasus").textContent = data.total_kasus_pmk.toLocaleString("id-ID");
       document.getElementById("kpi-vaksin").textContent = `${data.rata_cakupan_vaksin}%`;
       document.getElementById("kpi-tinggi").textContent = data.zonasi.tinggi;
+      if (data.data_source) {
+        document.getElementById("db-badge").textContent = `DB: ${data.data_source}`;
+      }
     })
     .catch(err => console.error("Error fetching summary:", err));
 
