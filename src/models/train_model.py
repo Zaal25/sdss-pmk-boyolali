@@ -39,7 +39,7 @@ def load_dataset():
         sys.exit(1)
 
     # Ambil baris unik berdasarkan kode_kec (karena dict punya key nama dan kode)
-    unique_data = [v for k, v in records.items() if "." in str(k)]
+    unique_data = [v for k, v in records.items() if "." in k]
     df = pd.DataFrame(unique_data)
 
     print(f"[DATA] Berhasil memuat {len(df)} data kecamatan dari MySQL.")
@@ -51,7 +51,7 @@ def train_and_evaluate():
     df = load_dataset()
 
     X = df[FEATURE_COLS].copy()
-    y = df["risk_score"].astype(float).values
+    y = np.array(df["risk_score"], dtype=float)
 
     print("\n[TRAINING] Melatih model Random Forest Regressor (100 Decision Trees)...")
     model = RandomForestRegressor(

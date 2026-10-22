@@ -23,11 +23,11 @@ def get_connection(with_db=True):
     """Mendapatkan objek koneksi ke MySQL."""
     database = DB_NAME if with_db else None
     return pymysql.connect(
-        host=str(DB_CONFIG["host"]),
-        port=int(DB_CONFIG["port"]),
-        user=str(DB_CONFIG["user"]),
-        password=str(DB_CONFIG["password"]),
-        charset=str(DB_CONFIG["charset"]),
+        host=DB_CONFIG["host"],
+        port=DB_CONFIG["port"],
+        user=DB_CONFIG["user"],
+        password=DB_CONFIG["password"],
+        charset=DB_CONFIG["charset"],
         cursorclass=DictCursor,
         database=database
     )
