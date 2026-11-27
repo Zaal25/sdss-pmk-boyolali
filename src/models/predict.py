@@ -34,9 +34,15 @@ _cached_explainer = None
 def get_ai_engine():
     global _cached_model, _cached_explainer
     if _cached_model is None and MODEL_FILE.exists():
-        _cached_model = joblib.load(MODEL_FILE)
+        try:
+            _cached_model = joblib.load(MODEL_FILE)
+        except Exception:
+            _cached_model = None
     if _cached_explainer is None and EXPLAINER_FILE.exists():
-        _cached_explainer = joblib.load(EXPLAINER_FILE)
+        try:
+            _cached_explainer = joblib.load(EXPLAINER_FILE)
+        except Exception:
+            _cached_explainer = None
     return _cached_model, _cached_explainer
 
 
@@ -46,7 +52,7 @@ def predict_and_explain(feature_dict):
     berdasarkan input parameter kecamatan.
     """
     model, explainer = get_ai_engine()
-    if model is None or explainer is None:
+    if model is None:
         return None
 
     # Siapkan DataFrame 1 baris
@@ -65,35 +71,35 @@ def predict_and_explain(feature_dict):
     else:
         level = "Rendah"
 
-    # 2. Hitung SHAP Values (Explainable AI)
-    shap_vals = explainer.shap_values(df_input)[0]  # Array kontribusi tiap fitur
-    
-    # Pasangkan fitur dengan kontribusinya
+    # 2. Hitung SHAP Values jika explainer tersedia
     contributions = []
-    for col, val, shap_val in zip(FEATURE_COLS, df_input.iloc[0], shap_vals):
-        contributions.append({
-            "feature": col,
-            "label": FEATURE_LABELS.get(col, col),
-            "value": float(val),
-            "shap_value": float(shap_val)
-        })
+    xai_summary = "Prediksi model Random Forest."
+    if explainer is not None:
+        try:
+            shap_vals = explainer.shap_values(df_input)[0]  # Array kontribusi tiap fitur
+            for col, val, shap_val in zip(FEATURE_COLS, df_input.iloc[0], shap_vals):
+                contributions.append({
+                    "feature": col,
+                    "label": FEATURE_LABELS.get(col, col),
+                    "value": float(val),
+                    "shap_value": float(shap_val)
+                })
 
-    # Urutkan berdasarkan nilai absolut kontribusi terbesar
-    contributions.sort(key=lambda x: abs(x["shap_value"]), reverse=True)
+            contributions.sort(key=lambda x: abs(x["shap_value"]), reverse=True)
+            if len(contributions) >= 2:
+                top = contributions[0]
+                second = contributions[1]
+                if top["shap_value"] > 0:
+                    xai_summary = f"Risiko didorong naik terutama oleh {top['label'].lower()} ({top['value']:g}) "
+                else:
+                    xai_summary = f"Risiko berhasil ditekan oleh {top['label'].lower()} ({top['value']:g}) "
 
-    # 3. Bentuk Narasi XAI Otomatis Berdasarkan SHAP Terbesar
-    top = contributions[0]
-    second = contributions[1]
-
-    if top["shap_value"] > 0:
-        xai_summary = f"Risiko didorong naik terutama oleh {top['label'].lower()} ({top['value']:g}) "
-    else:
-        xai_summary = f"Risiko berhasil ditekan oleh {top['label'].lower()} ({top['value']:g}) "
-
-    if second["shap_value"] > 0:
-        xai_summary += f"serta {second['label'].lower()} yang tinggi."
-    else:
-        xai_summary += f"didukung oleh {second['label'].lower()} yang baik."
+                if second["shap_value"] > 0:
+                    xai_summary += f"serta {second['label'].lower()} yang tinggi."
+                else:
+                    xai_summary += f"didukung oleh {second['label'].lower()} yang baik."
+        except Exception:
+            pass
 
     return {
         "risk_score": round(pred_score, 2),
