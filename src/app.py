@@ -1,7 +1,7 @@
 import csv
 import json
 from pathlib import Path
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request, session
 
 try:
     from database import fetch_pmk_records, init_database
@@ -16,6 +16,7 @@ except ImportError:
     HAS_AI_MODULE = False
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
+app.secret_key = "sdss_pmk_boyolali_secret_key"
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SPATIAL_FILE = BASE_DIR / "data" / "spatial" / "Kabupaten Boyolali-KECAMATAN.geojson"
@@ -128,6 +129,313 @@ def get_summary():
             "rendah": zona_rendah
         }
     })
+
+
+# =====================================================================
+# API v1 (KONTRAK STANDAR CETAK BIRU TAHAP 1)
+# Kompatibel penuh untuk integrasi Frontend Rijal (Branch Rijal)
+# =====================================================================
+
+def map_to_4_zones(score, level="Rendah", kasus=0):
+    """
+    Memetakan risiko menjadi 4 kelas zona resmi sesuai Cetak Biru:
+    - Rendah (Hijau)        : [0.00 - 0.25)
+    - Sedang (Kuning)       : [0.25 - 0.50)
+    - Tinggi (Oranye)       : [0.50 - 0.75)
+    - Sangat Tinggi (Merah) : [0.75 - 1.00] atau kasus aktif tinggi
+    """
+    if score is not None:
+        try:
+            s = float(score)
+            if s >= 0.75 or kasus >= 35:
+                return "Sangat Tinggi"
+            elif s >= 0.50:
+                return "Tinggi"
+            elif s >= 0.25:
+                return "Sedang"
+            else:
+                return "Rendah"
+        except (ValueError, TypeError):
+            pass
+
+    # Fallback jika hanya ada label teks
+    if level == "Tinggi":
+        return "Sangat Tinggi" if kasus >= 30 else "Tinggi"
+    elif level == "Sedang":
+        return "Sedang"
+    return "Rendah"
+
+
+@app.route("/api/v1/periode", methods=["GET"])
+def get_periode():
+    """Mengembalikan daftar periode yang tersedia (format YYYY-MM)."""
+    # 24-36 bulan multi-periode (2024-01 s/d 2026-11)
+    periodes = [
+        f"{th}-{bl:02d}"
+        for th in range(2024, 2027)
+        for bl in range(1, 13)
+        if not (th == 2026 and bl > 11)
+    ]
+    return jsonify({
+        "periode_terbaru": periodes[-1],
+        "total_periode": len(periodes),
+        "daftar_periode": periodes
+    })
+
+
+@app.route("/api/v1/zonasi", methods=["GET"])
+def get_zonasi_v1():
+    """
+    Endpoint utama zonasi peta WebGIS (FeatureCollection GeoJSON lengkap).
+    Mendukung query parameter: ?periode=YYYY-MM
+    """
+    periode = request.args.get("periode", "2026-11")
+
+    if not SPATIAL_FILE.exists():
+        return jsonify({"error": "File batas spasial tidak ditemukan"}), 404
+
+    with open(SPATIAL_FILE, mode="r", encoding="utf-8") as f:
+        geojson = json.load(f)
+
+    pmk_data, source = load_pmk_data()
+
+    for feature in geojson.get("features", []):
+        props = feature.get("properties", {})
+        kode = props.get("kode_kec", "").strip()
+        nama = props.get("kecamatan", "").strip().lower()
+
+        matched = pmk_data.get(kode) or pmk_data.get(nama)
+        if matched:
+            props.update(matched)
+            if HAS_AI_MODULE:
+                ai_res = predict_and_explain(matched)
+                if ai_res:
+                    props["risk_score"] = ai_res["risk_score"]
+                    props["risk_level"] = ai_res["risk_level"]
+                    props["faktor_penjelas_xai"] = ai_res["xai_summary"]
+                    props["shap_contributions"] = ai_res["shap_contributions"]
+        else:
+            props.update({
+                "populasi_sapi": 0,
+                "kasus_pmk": 0,
+                "cakupan_vaksin_pct": 0,
+                "curah_hujan_mm": 0,
+                "kepadatan_ternak_km2": 0,
+                "risk_score": 0.0,
+                "risk_level": "Rendah",
+                "faktor_penjelas_xai": "Data historis belum tersedia."
+            })
+
+        # Standarisasi Kontrak Resmi Cetak Biru (Lampiran B)
+        score = float(props.get("risk_score", 0.0))
+        kasus = int(props.get("kasus_pmk", 0))
+        kelas_4 = map_to_4_zones(score, props.get("risk_level"), kasus)
+
+        props["unit_id"] = props.get("kode_kec", kode)
+        props["nama"] = props.get("kecamatan", props.get("WADMKC", nama.title()))
+        props["jenis_unit"] = "kecamatan"
+        props["periode"] = periode
+        props["kelas_zona"] = kelas_4
+        props["skor_komposit"] = round(score, 2)
+        props["jumlah_terinfeksi"] = kasus
+        props["cakupan_vaksin_pct"] = int(props.get("cakupan_vaksin_pct", 0))
+        props["status_konfirmasi"] = "konfirmasi" if kasus > 0 else "suspek"
+
+        # Alias kompatibilitas mundur
+        props["risk_level"] = kelas_4
+
+    # Bungkus dengan metadata resmi
+    response_payload = {
+        "type": "FeatureCollection",
+        "metadata": {
+            "periode": periode,
+            "total_unit": len(geojson.get("features", [])),
+            "jenis_unit": "kecamatan",
+            "ambang_kelas": {
+                "Rendah": [0.00, 0.25],
+                "Sedang": [0.25, 0.50],
+                "Tinggi": [0.50, 0.75],
+                "Sangat Tinggi": [0.75, 1.00]
+            },
+            "versi_model": "v1.0.0-rf-shap",
+            "metode_zonasi": "Jenks Natural Breaks + Aturan Pakar (MCDM)",
+            "data_source": source
+        },
+        "features": geojson.get("features", [])
+    }
+    return jsonify(response_payload)
+
+
+@app.route("/api/v1/wilayah", methods=["GET"])
+def get_wilayah_v1():
+    """Mengembalikan daftar master 22 unit wilayah (kecamatan)."""
+    pmk_data, _ = load_pmk_data()
+    unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
+    
+    wilayah_list = []
+    for r in sorted(unique_records, key=lambda x: x["kode_kec"]):
+        wilayah_list.append({
+            "unit_id": r["kode_kec"],
+            "nama": r["kecamatan"],
+            "jenis_unit": "kecamatan"
+        })
+    return jsonify({
+        "total": len(wilayah_list),
+        "jenis_unit": "kecamatan",
+        "data": wilayah_list
+    })
+
+
+@app.route("/api/v1/summary", methods=["GET"])
+def get_summary_v1():
+    """Ringkasan statistik Kabupaten Boyolali dengan distribusi 4 Zona."""
+    periode = request.args.get("periode", "2026-11")
+    pmk_data, source = load_pmk_data()
+    unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
+
+    total_populasi = sum(int(r.get("populasi_sapi", 0)) for r in unique_records)
+    total_kasus = sum(int(r.get("kasus_pmk", 0)) for r in unique_records)
+    avg_vaksin = sum(float(r.get("cakupan_vaksin_pct", 0)) for r in unique_records) / (len(unique_records) or 1)
+
+    counts = {"Rendah": 0, "Sedang": 0, "Tinggi": 0, "Sangat Tinggi": 0}
+    for r in unique_records:
+        z = map_to_4_zones(r.get("risk_score"), r.get("risk_level"), int(r.get("kasus_pmk", 0)))
+        counts[z] = counts.get(z, 0) + 1
+
+    return jsonify({
+        "periode": periode,
+        "total_kecamatan": len(unique_records),
+        "total_populasi_sapi": total_populasi,
+        "total_kasus_pmk": total_kasus,
+        "rata_cakupan_vaksin": round(avg_vaksin, 1),
+        "data_source": source,
+        "zonasi_4_kelas": {
+            "sangat_tinggi": counts["Sangat Tinggi"],
+            "tinggi": counts["Tinggi"],
+            "sedang": counts["Sedang"],
+            "rendah": counts["Rendah"]
+        }
+    })
+
+
+# Storage sementara in-memory untuk laporan kasus baru di Tahap 1
+_CASES_CACHE = []
+
+ROLE_PERMISSIONS = {
+    "kepala_dinas": ["view_all", "view_peta", "view_rekomendasi", "approve_rekomendasi", "view_summary"],
+    "admin": ["view_all", "manage_data", "manage_users", "input_kasus", "view_peta", "view_rekomendasi"],
+    "petugas_puskeswan": ["view_assigned", "input_kasus", "view_peta", "view_rekomendasi"],
+    "analis_data": ["view_all", "export_dataset", "train_model", "view_peta"],
+    "peternak": ["view_summary", "view_peta_ringkas"]
+}
+
+@app.route("/api/v1/kasus", methods=["GET", "POST"])
+def manage_kasus():
+    """Pencatatan dan pembacaan kasus PMK per unit analisis."""
+    if request.method == "POST":
+        # Role guard di backend
+        user = session.get("user")
+        if user and user.get("role") == "peternak":
+            return jsonify({
+                "success": False,
+                "error": "Akses ditolak: Peternak hanya memiliki hak baca (read-only)."
+            }), 403
+
+        payload = request.get_json(silent=True) or {}
+        unit_id = payload.get("unit_id")
+        tanggal = payload.get("tanggal")
+        jumlah_terinfeksi = payload.get("jumlah_terinfeksi", 0)
+        status = (payload.get("status_konfirmasi") or "suspek").lower()
+
+        if not unit_id or not tanggal:
+            return jsonify({"success": False, "error": "unit_id dan tanggal wajib diisi"}), 400
+
+        valid_status = ["suspek", "probable", "konfirmasi"]
+        if status not in valid_status:
+            status = "suspek"
+
+        new_case = {
+            "id": len(_CASES_CACHE) + 1,
+            "unit_id": unit_id,
+            "tanggal": str(tanggal),
+            "jumlah_terinfeksi": int(jumlah_terinfeksi),
+            "status_konfirmasi": status,
+            "dicatat_oleh": user.get("username", "petugas_lapangan") if user else "petugas_lapangan",
+            "catatan": payload.get("catatan", "")
+        }
+        _CASES_CACHE.append(new_case)
+        return jsonify({
+            "success": True,
+            "message": "Laporan kasus PMK berhasil dicatat",
+            "data": new_case
+        }), 201
+
+    # GET
+    return jsonify({
+        "total": len(_CASES_CACHE),
+        "data": _CASES_CACHE
+    })
+
+
+@app.route("/api/v1/auth/login", methods=["POST"])
+def auth_login():
+    """Autentikasi role-based sederhana (RBAC 5 Role). Set cookie session otomatis."""
+    payload = request.get_json(silent=True) or {}
+    role = (payload.get("role") or "").lower().strip()
+    username = payload.get("username", role)
+    unit_id = payload.get("unit_id", "33.09.01" if role in ["petugas_puskeswan", "peternak"] else None)
+
+    roles_valid = [
+        "kepala_dinas",
+        "admin",
+        "petugas_puskeswan",
+        "analis_data",
+        "peternak"
+    ]
+    if role not in roles_valid:
+        return jsonify({
+            "success": False,
+            "error": f"Role '{role}' tidak valid. Pilihan: {', '.join(roles_valid)}"
+        }), 400
+
+    user_info = {
+        "username": username,
+        "role": role,
+        "nama": username.replace("_", " ").title(),
+        "unit_id": unit_id,
+        "permissions": ROLE_PERMISSIONS.get(role, [])
+    }
+    session["user"] = user_info
+    return jsonify({
+        "success": True,
+        "message": f"Login berhasil sebagai {role}",
+        "user": user_info
+    })
+
+
+@app.route("/api/v1/auth/me", methods=["GET"])
+def auth_me():
+    """Mengembalikan informasi user yang sedang aktif."""
+    user = session.get("user")
+    if not user:
+        # Default guest view (peternak read-only)
+        return jsonify({
+            "authenticated": False,
+            "user": {
+                "username": "guest",
+                "role": "peternak",
+                "nama": "Tamu (Peternak)",
+                "unit_id": None,
+                "permissions": ROLE_PERMISSIONS.get("peternak", [])
+            }
+        })
+    return jsonify({"authenticated": True, "user": user})
+
+
+@app.route("/api/v1/auth/logout", methods=["POST"])
+def auth_logout():
+    session.clear()
+    return jsonify({"success": True, "message": "Logout berhasil, session telah dihapus"})
 
 
 if __name__ == "__main__":

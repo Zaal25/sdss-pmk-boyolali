@@ -1,201 +1,2148 @@
+/**
+ * DISNAKKAN BOYOLALI - SDSS PMK WEB APPLICATION
+ * Peta zonasi 4 kelas, panel rekomendasi, dan pendukung keputusan.
+ *
+ * Sumber data utama : /api/v1/zonasi + /api/v1/summary
+ * Mode kompatibilitas: /api/geojson + /api/summary (selama masa transisi)
+ */
+
 document.addEventListener("DOMContentLoaded", () => {
-  // 1. Inisialisasi Peta Leaflet (Fokus Kabupaten Boyolali)
+  // ========================================================
+  // 1. KONFIGURASI API & ZONA
+  // ========================================================
+  const API = {
+    zonasi: "/api/v1/zonasi",
+    summary: "/api/v1/summary",
+    periode: "/api/v1/periode",
+    kasus: "/api/v1/kasus",
+    login: "/api/v1/auth/login",
+    me: "/api/v1/auth/me",
+    logout: "/api/v1/auth/logout",
+    legacyZonasi: "/api/geojson",
+    legacySummary: "/api/summary"
+  };
+
+  // ========================================================
+  // 1B. PERAN, KAPABILITAS, DAN SESI DEMO
+  // ========================================================
+  // Catatan keamanan: pembatasan di frontend ini adalah lapisan presentasi.
+  // Backend tetap wajib menegakkan RBAC dan memfilter data per unit.
+  const AUTH_STORAGE_KEY = "sdss.auth.v1";
+
+  const ROLE_META = {
+    kepala_dinas: {
+      label: "Kepala Dinas",
+      short: "KD",
+      desc: "Melihat seluruh peta dan laporan, menyetujui rekomendasi, tanpa hak ubah data.",
+      permission: "Baca semua • Setujui"
+    },
+    admin: {
+      label: "Admin Program",
+      short: "AD",
+      desc: "Mengelola data, pengguna, dan bobot kriteria; input laporan kasus lapangan.",
+      permission: "Baca/tulis • Kelola"
+    },
+    petugas_puskeswan: {
+      label: "Petugas Puskeswan",
+      short: "PP",
+      desc: "Membaca peta wilayah tugas dan menginput laporan kasus hasil validasi lapangan.",
+      permission: "Wilayah tugas • Input"
+    },
+    analis_data: {
+      label: "Analis Data",
+      short: "AN",
+      desc: "Membaca seluruh data, mengevaluasi model AI, dan mengekspor dataset anonim.",
+      permission: "Baca semua • Ekspor"
+    },
+    peternak: {
+      label: "Peternak / Koperasi",
+      short: "PT",
+      desc: "Melihat ringkasan status zona wilayah sendiri tanpa data individu lain.",
+      permission: "Baca-saja • Wilayah sendiri"
+    }
+  };
+
+  const ROLE_CAPABILITIES = {
+    kepala_dinas: {
+      viewAll: true,
+      inputCase: false,
+      manageUsers: false,
+      exportData: false,
+      printReport: true,
+      viewRanking: true,
+      viewXai: true
+    },
+    admin: {
+      viewAll: true,
+      inputCase: true,
+      manageUsers: true,
+      exportData: true,
+      printReport: true,
+      viewRanking: true,
+      viewXai: true
+    },
+    petugas_puskeswan: {
+      viewAll: false,
+      inputCase: true,
+      manageUsers: false,
+      exportData: false,
+      printReport: true,
+      viewRanking: false,
+      viewXai: true
+    },
+    analis_data: {
+      viewAll: true,
+      inputCase: false,
+      manageUsers: false,
+      exportData: true,
+      printReport: false,
+      viewRanking: true,
+      viewXai: true
+    },
+    peternak: {
+      viewAll: false,
+      inputCase: false,
+      manageUsers: false,
+      exportData: false,
+      printReport: false,
+      viewRanking: false,
+      viewXai: false
+    }
+  };
+
+  // Unit demo mengikuti kecamatan yang tersedia pada snapshot 22 kecamatan.
+  const DEMO_USERS = {
+    kepala_dinas: {
+      username: "kepala_dinas",
+      nama: "Kepala Dinas",
+      unit_id: null,
+      unit_nama: "Kabupaten Boyolali",
+      demo: true
+    },
+    admin: {
+      username: "admin_program",
+      nama: "Admin Program",
+      unit_id: null,
+      unit_nama: "Kabupaten Boyolali",
+      demo: true
+    },
+    petugas_puskeswan: {
+      username: "petugas_cepogo",
+      nama: "Petugas Cepogo",
+      unit_id: "33.09.03",
+      unit_nama: "Cepogo",
+      demo: true
+    },
+    analis_data: {
+      username: "analis_data",
+      nama: "Analis Data",
+      unit_id: null,
+      unit_nama: "Kabupaten Boyolali",
+      demo: true
+    },
+    peternak: {
+      username: "peternak_cepogo",
+      nama: "Peternak Cepogo",
+      unit_id: "33.09.03",
+      unit_nama: "Cepogo",
+      demo: true
+    }
+  };
+
+  const ACTION_ICONS = {
+    plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
+    list: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>',
+    download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
+    users: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
+    pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>'
+  };
+
+  const ROLE_ACTIONS = [
+    {
+      id: "input-case",
+      label: "Input Kasus Baru",
+      icon: "plus",
+      roles: ["admin", "petugas_puskeswan"],
+      primary: true
+    },
+    {
+      id: "ranking",
+      label: "Prioritas Vaksinasi",
+      icon: "list",
+      roles: ["admin", "kepala_dinas", "analis_data"]
+    },
+    {
+      id: "export-data",
+      label: "Ekspor Data Anonim",
+      icon: "download",
+      roles: ["admin", "analis_data"]
+    },
+    {
+      id: "manage-users",
+      label: "Manajemen Pengguna",
+      icon: "users",
+      roles: ["admin"]
+    },
+    {
+      id: "focus-unit",
+      label: "Wilayah Saya",
+      icon: "pin",
+      roles: ["petugas_puskeswan", "peternak"],
+      primary: true
+    }
+  ];
+
+  const ZONE_ORDER = ["Rendah", "Sedang", "Tinggi", "Sangat Tinggi"];
+
+  const ZONE_SEVERITY = {
+    Rendah: 0,
+    Sedang: 1,
+    Tinggi: 2,
+    "Sangat Tinggi": 3
+  };
+
+  const ZONE_CONFIG = {
+    Rendah: {
+      key: "rendah",
+      color: "#2ecc71",
+      border: "#1e8449",
+      weight: 1.2,
+      dashArray: "",
+      label: "Rendah",
+      description: "Wilayah Terkendali: Pengetatan Biosekuriti Mandiri"
+    },
+    Sedang: {
+      key: "sedang",
+      color: "#f1c40f",
+      border: "#b7950b",
+      weight: 1.5,
+      dashArray: "6 3",
+      label: "Sedang",
+      description: "Prioritas 3: Buffer Zone & Surveilans Aktif"
+    },
+    Tinggi: {
+      key: "tinggi",
+      color: "#e67e22",
+      border: "#a04000",
+      weight: 1.8,
+      dashArray: "4 3",
+      label: "Tinggi",
+      description: "Prioritas 2: Vaksinasi Darurat & Pembatasan Lalu Lintas"
+    },
+    "Sangat Tinggi": {
+      key: "sangat-tinggi",
+      color: "#e74c3c",
+      border: "#922b21",
+      weight: 2.2,
+      dashArray: "2 2",
+      label: "Sangat Tinggi",
+      description: "Prioritas 1: Karantina Lokal & Vaksinasi Darurat Ring 1"
+    }
+  };
+
+  const DEFAULT_RANGES = [
+    [0.0, 0.25],
+    [0.25, 0.5],
+    [0.5, 0.75],
+    [0.75, 1.0]
+  ];
+
+  // ========================================================
+  // 2. STATE APLIKASI
+  // ========================================================
+  const state = {
+    features: [],
+    layerMap: {},
+    geojsonLayer: null,
+    selectedLayer: null,
+    metadata: null,
+    zoneRanges: null,
+    periode: null,
+    periodeList: [],
+    periodeTerbaru: null,
+    periodeAvailable: false,
+    dataSource: "v1",
+    loadToken: 0,
+    isLoading: false,
+    periodeError: null,
+    auth: null,
+    hasFitBounds: false
+  };
+
+  // ========================================================
+  // 3. INISIALISASI PETA LEAFLET
+  // ========================================================
   const map = L.map("map", {
     center: [-7.53, 110.59],
     zoom: 11,
-    zoomControl: false
+    zoomControl: false,
+    // Renderer SVG diperlukan agar pola arsir (pattern) bisa diterapkan.
+    preferCanvas: false
   });
 
-  // Zoom control di pojok kanan atas
   L.control.zoom({ position: "topright" }).addTo(map);
 
-  // Basemaps (Bebas API Key)
   const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    attribution: "&copy; OpenStreetMap contributors &bull; Pemkab Boyolali",
     maxZoom: 19
   });
 
-  const esriGray = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
-    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
-    maxZoom: 16
-  });
+  const esriGray = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    {
+      attribution: "Tiles &copy; Esri &mdash; Canvas World Light Gray Base",
+      maxZoom: 16
+    }
+  );
 
-  const esriSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
-    maxZoom: 18
-  });
+  const esriSat = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    {
+      attribution: "Tiles &copy; Esri &mdash; World Imagery Satellite",
+      maxZoom: 18
+    }
+  );
 
-  // Default basemap: OpenStreetMap
   osm.addTo(map);
 
-  // Basemap Control di pojok kanan atas
-  const baseMaps = {
-    "Peta Standar (OSM)": osm,
-    "Kanvas Abu (Minimalis)": esriGray,
-    "Citra Satelit": esriSat
-  };
-  L.control.layers(baseMaps, null, { position: "topright" }).addTo(map);
+  L.control
+    .layers(
+      {
+        "Peta Standar Tematik": osm,
+        "Kanvas Abu (Kedinasan)": esriGray,
+        "Citra Satelit": esriSat
+      },
+      null,
+      { position: "topright" }
+    )
+    .addTo(map);
 
-  let geojsonLayer;
-  let selectedLayer = null;
+  // ========================================================
+  // 4. UTILITAS UMUM
+  // ========================================================
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => {
+      const entities = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      };
+      return entities[char] || char;
+    });
+  }
 
-  // Warna Choropleth berdasarkan Level Risiko PMK
-  function getColor(level) {
-    switch (level) {
-      case "Tinggi":
-        return "#ef4444";
-      case "Sedang":
-        return "#f59e0b";
-      case "Rendah":
-        return "#10b981";
-      default:
-        return "#94a3b8";
+  function formatNumber(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toLocaleString("id-ID") : "0";
+  }
+
+  function formatPercent(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? `${number.toFixed(1)}%` : "0.0%";
+  }
+
+  function formatRange(range) {
+    if (!range) return "";
+    const [min, max] = range;
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return "";
+    return `${min.toFixed(2)}\u2013${max.toFixed(2)}`;
+  }
+
+  const MONTH_NAMES = [
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember"
+  ];
+
+  function formatPeriodeLabel(periode) {
+    if (!periode) return "";
+    const match = /^(\d{4})-(\d{2})$/.exec(String(periode));
+    if (!match) return String(periode);
+    const monthIndex = Number(match[2]) - 1;
+    return `${MONTH_NAMES[monthIndex] || match[2]} ${match[1]}`;
+  }
+
+  function isValidPeriode(value) {
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(value ?? ""));
+  }
+
+  function getScore(properties) {
+    const raw = properties?.skor_komposit ?? properties?.risk_score ?? 0;
+    const score = Number(raw);
+    if (!Number.isFinite(score)) return 0;
+    return Math.min(1, Math.max(0, score));
+  }
+
+  function getUnitKey(properties) {
+    return String(
+      properties?.unit_id ?? properties?.kode_kec ?? properties?.nama ?? properties?.kecamatan ?? ""
+    ).trim();
+  }
+
+  function getUnitName(properties) {
+    const raw = String(properties?.nama ?? properties?.kecamatan ?? "Wilayah").trim();
+    // Sebagian sumber data menulis "Kecamatan Sawit", sebagian lagi "Sawit".
+    return raw.replace(/^Kecamatan\s+/i, "") || "Wilayah";
+  }
+
+  function normalizeZone(value) {
+    if (!value) return null;
+    const normalized = String(value).trim().toLowerCase();
+    if (normalized === "sangat tinggi") return "Sangat Tinggi";
+    if (normalized === "tinggi") return "Tinggi";
+    if (normalized === "sedang") return "Sedang";
+    if (normalized === "rendah") return "Rendah";
+    return null;
+  }
+
+  function zoneKey(zone) {
+    return (ZONE_CONFIG[zone] || ZONE_CONFIG.Rendah).key;
+  }
+
+  function getZoneColor(zone) {
+    return (ZONE_CONFIG[zone] || ZONE_CONFIG.Rendah).color;
+  }
+
+  function getZoneConfig(zone) {
+    return ZONE_CONFIG[zone] || ZONE_CONFIG.Rendah;
+  }
+
+  // ========================================================
+  // 5. KLASIFIKASI ZONA & AMBANG KELAS
+  // ========================================================
+  function breaksToRanges(breaks) {
+    if (!Array.isArray(breaks) || breaks.length !== 3) return null;
+    const values = breaks.map(Number);
+    if (!values.every(Number.isFinite)) return null;
+    values.sort((a, b) => a - b);
+    return [
+      [0, values[0]],
+      [values[0], values[1]],
+      [values[1], values[2]],
+      [values[2], 1]
+    ];
+  }
+
+  function normalizeBreaks(metadata) {
+    const raw = metadata?.ambang_kelas;
+    if (!raw) return null;
+
+    if (Array.isArray(raw)) {
+      if (raw.length === 3 && raw.every(Number.isFinite)) {
+        return breaksToRanges(raw);
+      }
+      if (raw.length === 4 && raw.every(Array.isArray)) {
+        const ranges = raw.map((pair) => [Number(pair[0]), Number(pair[1])]);
+        return ranges.every((pair) => pair.every(Number.isFinite)) ? ranges : null;
+      }
+      if (raw.length === 4 && raw.every(Number.isFinite)) {
+        return breaksToRanges(raw.slice(0, 3));
+      }
+      return null;
+    }
+
+    if (typeof raw === "object") {
+      const ranges = ZONE_ORDER.map((label) => {
+        const key = Object.keys(raw).find((candidate) => candidate.toLowerCase() === label.toLowerCase());
+        if (!key) return null;
+        const value = raw[key];
+        if (Array.isArray(value) && value.length >= 2) {
+          return [Number(value[0]), Number(value[1])];
+        }
+        if (value && typeof value === "object" && "min" in value && "max" in value) {
+          return [Number(value.min), Number(value.max)];
+        }
+        return null;
+      });
+      return ranges.every((pair) => pair && pair.every(Number.isFinite)) ? ranges : null;
+    }
+
+    return null;
+  }
+
+  function quantileBreaks(values, classCount = 4) {
+    const sorted = values
+      .map(Number)
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+
+    if (sorted.length < classCount) return [0.25, 0.5, 0.75];
+
+    const breaks = [];
+    for (let index = 1; index < classCount; index += 1) {
+      const position = (sorted.length - 1) * (index / classCount);
+      const base = Math.floor(position);
+      const remainder = position - base;
+      const lower = sorted[base];
+      const upper = sorted[Math.min(base + 1, sorted.length - 1)];
+      breaks.push(lower + remainder * (upper - lower));
+    }
+
+    // Jika seluruh nilai sama, beri sebaran kecil agar legenda tetap masuk akal.
+    if (breaks.every((value) => value === breaks[0])) {
+      const value = Math.min(0.98, Math.max(0.02, breaks[0]));
+      return [Math.max(0, value - 0.01), value, Math.min(1, value + 0.01)];
+    }
+
+    return breaks;
+  }
+
+  function resolveZone(properties, ranges) {
+    const explicitZone = normalizeZone(properties?.kelas_zona);
+    if (explicitZone) return explicitZone;
+
+    const score = getScore(properties);
+    if (ranges && ranges.length === 4) {
+      if (score < ranges[0][1]) return "Rendah";
+      if (score < ranges[1][1]) return "Sedang";
+      if (score < ranges[2][1]) return "Tinggi";
+      return "Sangat Tinggi";
+    }
+
+    if (score >= 0.75) return "Sangat Tinggi";
+    if (score >= 0.5) return "Tinggi";
+    if (score >= 0.25) return "Sedang";
+    return "Rendah";
+  }
+
+  function prepareFeatures(data) {
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const metadata = data?.metadata || {
+      total_unit: features.length,
+      jenis_unit: "kecamatan",
+      periode: null,
+      ambang_kelas: null,
+      metode_zonasi: "Fallback kuartil (mode kompatibilitas)"
+    };
+
+    let ranges = normalizeBreaks(metadata);
+    let classificationMode = "metadata";
+
+    if (!ranges) {
+      if (data?.metadata) {
+        ranges = DEFAULT_RANGES;
+        classificationMode = "default";
+      } else {
+        const scores = features.map((feature) => getScore(feature.properties));
+        ranges = breaksToRanges(quantileBreaks(scores, 4)) || DEFAULT_RANGES;
+        classificationMode = "fallback";
+      }
+    }
+
+    features.forEach((feature) => {
+      if (!feature.properties) feature.properties = {};
+      feature.properties._unitKey = getUnitKey(feature.properties);
+      feature.properties._zone = resolveZone(feature.properties, ranges);
+      feature.properties._zoneKey = zoneKey(feature.properties._zone);
+    });
+
+    state.features = features;
+    state.metadata = metadata;
+    state.zoneRanges = { ranges, mode: classificationMode };
+    state.periode = metadata.periode || null;
+
+    return { features, metadata, ranges, classificationMode };
+  }
+
+  // ========================================================
+  // 6. FETCH DATA & FALLBACK
+  // ========================================================
+  async function fetchJSON(url, options = {}) {
+    const response = await fetch(url, {
+      ...options,
+      headers: {
+        Accept: "application/json",
+        ...(options.headers || {})
+      }
+    });
+
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status} untuk ${url}`);
+      error.status = response.status;
+      throw error;
+    }
+
+    return response.json();
+  }
+
+  async function loadZonasi(periode) {
+    const query = periode ? `?periode=${encodeURIComponent(periode)}` : "";
+
+    try {
+      const data = await fetchJSON(`${API.zonasi}${query}`);
+      return { data, source: "v1" };
+    } catch (error) {
+      console.warn("[SDSS] /api/v1/zonasi gagal, memakai /api/geojson:", error.message);
+      const data = await fetchJSON(`${API.legacyZonasi}${query}`);
+      return { data, source: "legacy" };
     }
   }
 
+  async function loadSummary(periode) {
+    const query = periode ? `?periode=${encodeURIComponent(periode)}` : "";
+
+    try {
+      const data = await fetchJSON(`${API.summary}${query}`);
+      return { data, source: "v1" };
+    } catch (error) {
+      console.warn("[SDSS] /api/v1/summary gagal, memakai /api/summary:", error.message);
+      const data = await fetchJSON(`${API.legacySummary}${query}`);
+      return { data, source: "legacy" };
+    }
+  }
+
+  // ========================================================
+  // 7. RENDER PETA & LEGENDA
+  // ========================================================
   function styleFeature(feature) {
-    const level = feature.properties.risk_level;
+    const zone = feature.properties?._zone || "Rendah";
+    const config = getZoneConfig(zone);
+
     return {
-      fillColor: getColor(level),
-      weight: 1.5,
+      fillColor: config.color,
+      weight: config.weight,
       opacity: 1,
-      color: "#ffffff",
-      dashArray: "",
-      fillOpacity: 0.72
+      color: config.border,
+      dashArray: config.dashArray || "",
+      fillOpacity: 0.84,
+      lineCap: "round",
+      lineJoin: "round",
+      className: `zone-path zone-${config.key}`
     };
   }
 
-  function highlightFeature(e) {
-    const layer = e.target;
-    if (layer !== selectedLayer) {
+  function highlightFeature(event) {
+    const layer = event.target;
+    if (layer !== state.selectedLayer) {
       layer.setStyle({
         weight: 3,
-        color: "#1e293b",
-        fillOpacity: 0.88
+        color: "#0f2942",
+        fillOpacity: 0.92
       });
       layer.bringToFront();
     }
   }
 
-  function resetHighlight(e) {
-    const layer = e.target;
-    if (layer !== selectedLayer) {
-      geojsonLayer.resetStyle(layer);
+  function resetHighlight(event) {
+    const layer = event.target;
+    if (layer !== state.selectedLayer && state.geojsonLayer) {
+      state.geojsonLayer.resetStyle(layer);
     }
   }
 
-  function generateDSSRecommendation(level, kec) {
-    if (level === "Tinggi") {
-      return `Alokasikan vaksin darurat prioritas Ring 1 (minimal 2.500 dosis). Tutup sementara operasional pasar hewan di sekitar ${kec} dan terapkan penyemprotan desinfektan berkala pada jalur lintas ternak.`;
-    } else if (level === "Sedang") {
-      return `Lakukan surveilans serologis aktif dan percepatan vaksinasi booster (Ring 2). Perketat penerbitan Surat Keterangan Kesehatan Hewan (SKKH) bagi sapi yang keluar/masuk wilayah ${kec}.`;
-    } else {
-      return `Pertahankan status zona hijau dengan biosekuriti kandang ketat dan pelaporan dini via iSIKHNAS jika ditemukan gejala lepuh/demam pada sapi.`;
+  function renderMap(features, metadata) {
+    if (state.geojsonLayer) {
+      map.removeLayer(state.geojsonLayer);
+      state.geojsonLayer = null;
     }
+
+    state.layerMap = {};
+    state.selectedLayer = null;
+
+    const collection = { type: "FeatureCollection", features };
+
+    state.geojsonLayer = L.geoJSON(collection, {
+      style: styleFeature,
+      onEachFeature: (feature, layer) => {
+        const properties = feature.properties || {};
+        const name = getUnitName(properties);
+        const zone = properties._zone || "Rendah";
+        const score = getScore(properties);
+        const unitKey = properties._unitKey;
+
+        if (unitKey) {
+          state.layerMap[unitKey] = { layer, feature };
+        }
+
+        layer.bindTooltip(
+          `<strong>Kec. ${escapeHtml(name)}</strong><br>` +
+            `Zona: <strong>${escapeHtml(zone)}</strong><br>` +
+            `Skor Risiko: ${score.toFixed(2)}`,
+          {
+            direction: "top",
+            sticky: true
+          }
+        );
+
+        layer.on({
+          mouseover: highlightFeature,
+          mouseout: resetHighlight,
+          click: () => {
+            selectKecamatan(feature, layer);
+            map.fitBounds(layer.getBounds(), { maxZoom: 13, padding: [20, 20] });
+          }
+        });
+      }
+    }).addTo(map);
+
+    if (!state.hasFitBounds && state.geojsonLayer.getLayers().length > 0) {
+      map.fitBounds(state.geojsonLayer.getBounds(), { padding: [30, 30] });
+      state.hasFitBounds = true;
+    }
+
+    // Setelah data baru dimuat, kembalikan panel detail ke empty state.
+    document.getElementById("placeholder-msg").classList.remove("hidden");
+    document.getElementById("kecamatan-detail").classList.add("hidden");
+
+    updateHeader(features, metadata);
+  }
+
+  function renderRangeElements(ranges) {
+    ZONE_ORDER.forEach((zone, index) => {
+      const key = zoneKey(zone);
+      const range = ranges?.[index];
+      const legendElement = document.getElementById(`legend-range-${key}`);
+      const meterElement = document.getElementById(`meter-range-${key}`);
+
+      if (legendElement) {
+        legendElement.textContent = range ? `(${formatRange(range)})` : "";
+      }
+      if (meterElement) {
+        meterElement.textContent = range ? formatRange(range) : "\u2014";
+      }
+    });
+  }
+
+  function updateHeader(features, metadata) {
+    const scopedUnit = getAuthScopeUnitId();
+    const scoped = Boolean(scopedUnit);
+    const total = features.length;
+    const periodLabel = formatPeriodeLabel(state.periode);
+    const metaElement = document.getElementById("map-meta-text");
+    const regionElement = document.getElementById("header-region-tag");
+    const scopeName =
+      state.auth?.unit_nama ||
+      (scoped ? getUnitName(features[0]?.properties) : null) ||
+      "Wilayah Tugas";
+    const scopeLabel = state.auth?.role === "peternak" ? "Wilayah Anda" : "Wilayah Tugas";
+
+    if (metaElement) {
+      metaElement.textContent = scoped
+        ? `${scopeLabel}: Kecamatan ${scopeName} \u2022 ${total} Unit` +
+          (periodLabel ? ` \u2022 Periode ${periodLabel}` : "")
+        : `Sistem Proyeksi Spasial WGS84 \u2022 Wilayah Administrasi ${total} Kecamatan` +
+          (periodLabel ? ` \u2022 Periode ${periodLabel}` : "");
+    }
+
+    if (regionElement) {
+      regionElement.textContent = scoped
+        ? `${scopeLabel}: Kec. ${scopeName}`
+        : `Wilayah Studi: ${total} Kecamatan`;
+    }
+  }
+
+  // ========================================================
+  // 8. KPI & RINGKASAN
+  // ========================================================
+  function computeSummaryFromFeatures(features) {
+    const counts = { rendah: 0, sedang: 0, tinggi: 0, sangat_tinggi: 0 };
+    let population = 0;
+    let cases = 0;
+    let vaccineTotal = 0;
+    let vaccineCount = 0;
+
+    features.forEach((feature) => {
+      const properties = feature.properties || {};
+      // _zoneKey memakai bentuk CSS ("sangat-tinggi"), sedangkan kunci
+      // ringkasan backend memakai underscore ("sangat_tinggi").
+      const key = String(properties._zoneKey || "").replace(/-/g, "_");
+
+      if (Object.prototype.hasOwnProperty.call(counts, key)) {
+        counts[key] += 1;
+      }
+
+      population += Number(properties.populasi_sapi || 0);
+      cases += Number(properties.jumlah_terinfeksi ?? properties.kasus_pmk ?? 0);
+
+      const vaccine = Number(properties.cakupan_vaksin_pct);
+      if (Number.isFinite(vaccine)) {
+        vaccineTotal += vaccine;
+        vaccineCount += 1;
+      }
+    });
+
+    return {
+      total_kecamatan: features.length,
+      total_populasi_sapi: population,
+      total_kasus_pmk: cases,
+      rata_cakupan_vaksin: vaccineCount ? vaccineTotal / vaccineCount : 0,
+      zonasi_4_kelas: counts
+    };
+  }
+
+  function normalizeZoneCounts(raw) {
+    const result = {};
+
+    if (!raw || typeof raw !== "object") return result;
+
+    Object.entries(raw).forEach(([key, value]) => {
+      const normalized = String(key)
+        .trim()
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_");
+      const canonical = normalized === "sangattinggi" ? "sangat_tinggi" : normalized;
+
+      if (Object.prototype.hasOwnProperty.call(result, canonical)) {
+        result[canonical] += Number(value) || 0;
+      } else {
+        result[canonical] = Number(value) || 0;
+      }
+    });
+
+    return result;
+  }
+
+  function updateKpi(summary, features) {
+    const fallback = computeSummaryFromFeatures(features);
+    const data = summary || {};
+    const counts = {
+      ...fallback.zonasi_4_kelas,
+      ...normalizeZoneCounts(data.zonasi_4_kelas)
+    };
+
+    const population = data.total_populasi_sapi ?? data.total_populasi ?? fallback.total_populasi_sapi;
+    const cases =
+      data.total_kasus_pmk ??
+      data.total_kasus ??
+      data.total_terinfeksi ??
+      fallback.total_kasus_pmk;
+    const vaccine =
+      data.rata_cakupan_vaksin ??
+      data.rata_rata_cakupan_vaksin ??
+      data.cakupan_vaksin_rata ??
+      fallback.rata_cakupan_vaksin;
+
+    document.getElementById("kpi-populasi").textContent = formatNumber(population);
+    document.getElementById("kpi-kasus").textContent = formatNumber(cases);
+    document.getElementById("kpi-vaksin").textContent = formatPercent(vaccine);
+    document.getElementById("kpi-tinggi").textContent = formatNumber(counts.sangat_tinggi ?? 0);
+
+    updateDataSourceLabel(summary);
+  }
+
+  function updateDataSourceLabel(summary) {
+    const element = document.getElementById("header-db-status");
+    if (!element) return;
+
+    if (state.dataSource === "v1") {
+      element.textContent = "Basis Data Terpadu: PostgreSQL/PostGIS";
+      return;
+    }
+
+    if (summary?.data_source) {
+      element.textContent = `Basis Data Terpadu: ${summary.data_source}`;
+      return;
+    }
+
+    element.textContent = "Basis Data Terpadu: Data Spasial Boyolali";
+  }
+
+  // ========================================================
+  // 8B. FILTER PERIODE
+  // ========================================================
+  function updatePeriodeUi(periode = state.periode) {
+    const select = document.getElementById("periode-select");
+    const status = document.getElementById("periode-status");
+    const hint = document.getElementById("periode-hint");
+
+    if (!select || !status || !hint) return;
+
+    const legacy = state.dataSource === "legacy";
+    select.disabled = legacy || !state.periodeAvailable || state.isLoading;
+
+    if (state.isLoading) {
+      status.textContent = "Memuat";
+      status.className = "period-status is-loading";
+      hint.textContent = periode
+        ? `Memuat data periode ${formatPeriodeLabel(periode)}\u2026`
+        : "Memuat data periode terbaru\u2026";
+      return;
+    }
+
+    if (legacy) {
+      status.textContent = "Legacy";
+      status.className = "period-status";
+      hint.textContent =
+        "Mode kompatibilitas: data terbaru dari endpoint lama. Filter periode aktif setelah API v1 tersedia.";
+      return;
+    }
+
+    if (!state.periodeAvailable) {
+      status.textContent = "Terbaru";
+      status.className = "period-status";
+      hint.textContent = "Daftar periode belum tersedia. Data periode terbaru tetap ditampilkan.";
+      return;
+    }
+
+    const isLatest = !state.periodeTerbaru || !periode || periode === state.periodeTerbaru;
+    status.textContent = isLatest ? "Terbaru" : "Historis";
+    status.className = `period-status${isLatest ? "" : " is-historical"}`;
+    hint.textContent = periode
+      ? `Data periode ${formatPeriodeLabel(periode)}${isLatest ? " (terbaru)" : ""}.`
+      : "Data ditampilkan untuk periode terbaru yang tersedia.";
+
+    if (state.periodeError) {
+      hint.textContent = state.periodeError;
+    }
+  }
+
+  function syncPeriodeSelect(periode) {
+    const select = document.getElementById("periode-select");
+    if (!select || !state.periodeAvailable || !periode) {
+      updatePeriodeUi(periode);
+      return;
+    }
+
+    const exists = Array.from(select.options).some((option) => option.value === periode);
+    if (exists) select.value = periode;
+    updatePeriodeUi(periode);
+  }
+
+  async function loadPeriodeOptions() {
+    const select = document.getElementById("periode-select");
+    if (!select) return;
+
+    try {
+      const data = await fetchJSON(API.periode);
+      let list = Array.isArray(data.daftar_periode)
+        ? data.daftar_periode.filter(isValidPeriode)
+        : [];
+
+      if (!list.length && isValidPeriode(data.periode_terbaru)) {
+        list = [data.periode_terbaru];
+      }
+
+      list = Array.from(new Set(list)).sort((a, b) => b.localeCompare(a));
+      state.periodeList = list;
+      state.periodeTerbaru = isValidPeriode(data.periode_terbaru)
+        ? data.periode_terbaru
+        : list[0] || null;
+      state.periodeAvailable = list.length > 0;
+
+      select.innerHTML = "";
+
+      if (!list.length) {
+        select.innerHTML = '<option value="">Periode terbaru</option>';
+        updatePeriodeUi();
+        return;
+      }
+
+      list.forEach((periode) => {
+        const option = document.createElement("option");
+        option.value = periode;
+        option.textContent = `${formatPeriodeLabel(periode)} (${periode})`;
+        select.appendChild(option);
+      });
+
+      const active =
+        state.periode && list.includes(state.periode) ? state.periode : state.periodeTerbaru;
+      if (active) select.value = active;
+      updatePeriodeUi(active);
+    } catch (error) {
+      console.warn("[SDSS] Daftar periode tidak tersedia:", error.message);
+      state.periodeAvailable = false;
+      select.innerHTML = '<option value="">Periode terbaru</option>';
+      updatePeriodeUi();
+    }
+  }
+
+  // ========================================================
+  // 9. DROPDOWN & TABEL PRIORITAS
+  // ========================================================
+  function populateDropdown(features) {
+    const selectElement = document.getElementById("kecamatan-select");
+    if (!selectElement) return;
+
+    const scoped = Boolean(getAuthScopeUnitId());
+    const labelElement = document.getElementById("kecamatan-select-label");
+    if (labelElement) {
+      labelElement.textContent = scoped ? "Wilayah Tugas" : "Navigasi Langsung Kecamatan";
+    }
+
+    const sorted = [...features].sort((a, b) =>
+      getUnitName(a.properties).localeCompare(getUnitName(b.properties), "id", {
+        sensitivity: "base"
+      })
+    );
+
+    selectElement.innerHTML = `<option value="">-- Pilih Wilayah ${
+      scoped ? "Tugas" : "Kecamatan"
+    } (${features.length} Wilayah) --</option>`;
+
+    sorted.forEach((feature) => {
+      const properties = feature.properties || {};
+      const unitKey = properties._unitKey;
+      if (!unitKey) return;
+
+      const option = document.createElement("option");
+      option.value = unitKey;
+      option.textContent = `Kec. ${getUnitName(properties)} (${properties._zone || "Rendah"})`;
+      selectElement.appendChild(option);
+    });
+  }
+
+  function renderRankingTable(features) {
+    const tbody = document.getElementById("ranking-tbody");
+    if (!tbody) return;
+
+    tbody.innerHTML = "";
+
+    if (!features.length) {
+      tbody.innerHTML =
+        '<tr><td colspan="4" class="text-center">Data zonasi belum tersedia.</td></tr>';
+      return;
+    }
+
+    const sorted = [...features].sort((a, b) => {
+      const severityDelta =
+        (ZONE_SEVERITY[b.properties?._zone] ?? 0) - (ZONE_SEVERITY[a.properties?._zone] ?? 0);
+      if (severityDelta !== 0) return severityDelta;
+      return getScore(b.properties) - getScore(a.properties);
+    });
+
+    sorted.forEach((feature, index) => {
+      const properties = feature.properties || {};
+      const zone = properties._zone || "Rendah";
+      const score = getScore(properties);
+      const unitKey = properties._unitKey;
+      const row = document.createElement("tr");
+
+      row.dataset.unitId = unitKey;
+      row.innerHTML = `
+        <td class="text-center font-bold">${index + 1}</td>
+        <td><strong>${escapeHtml(getUnitName(properties))}</strong></td>
+        <td class="text-center"><span class="rank-pill gov-badge badge-${zoneKey(zone)}">${escapeHtml(zone)}</span></td>
+        <td class="text-right font-mono font-bold">${score.toFixed(2)}</td>
+      `;
+
+      row.addEventListener("click", () => {
+        const item = state.layerMap[unitKey];
+        if (item) {
+          selectKecamatan(item.feature, item.layer);
+          map.fitBounds(item.layer.getBounds(), { maxZoom: 13, padding: [20, 20] });
+        }
+      });
+
+      tbody.appendChild(row);
+    });
+  }
+
+  // ========================================================
+  // 10. PANEL DETAIL & REKOMENDASI
+  // ========================================================
+  function generateDSSRecommendation(zone, name) {
+    if (zone === "Sangat Tinggi") {
+      return `Prioritas 1 (Zona Merah): Aktifkan karantina lokal dan vaksinasi darurat Ring 1 di Kecamatan ${name}. Tutup sementara pasar hewan terdampak, hentikan lalu lintas sapi keluar-masuk, lakukan disinfeksi kandang komunal harian, dan gelar surveilans aktif harian bersama Puskeswan.`;
+    }
+
+    if (zone === "Tinggi") {
+      return `Prioritas 2: Percepat vaksinasi darurat dan penguatan biosekuriti di Kecamatan ${name}. Batasi lalu lintas ternak, perketat pemeriksaan Surat Keterangan Kesehatan Hewan (SKKH), dan tingkatkan frekuensi pemantauan kasus aktif.`;
+    }
+
+    if (zone === "Sedang") {
+      return `Prioritas 3 (Buffer Zone): Lanjutkan vaksinasi penguat (booster) dan surveilans serologis aktif di Kecamatan ${name}. Perketat verifikasi dokumen lalu lintas ternak serta koordinasi pelaporan dini dengan petugas lapangan.`;
+    }
+
+    return `Wilayah Terkendali: Pertahankan status zona hijau di Kecamatan ${name} melalui biosekuriti ketat pada pintu masuk peternakan, pemantauan berkala, dan pelaporan dini gejala klinis melalui iSIKHNAS.`;
+  }
+
+  function renderShapChips(contributions) {
+    const container = document.getElementById("detail-shap-container");
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    if (!Array.isArray(contributions) || contributions.length === 0) {
+      container.classList.add("hidden");
+      return;
+    }
+
+    let rendered = 0;
+
+    contributions.slice(0, 4).forEach((item) => {
+      const label = item?.label ?? item?.fitur ?? item?.feature ?? item?.nama;
+      const shapValue = Number(item?.shap_value ?? item?.shap ?? item?.contribution ?? item?.nilai_shap);
+      const rawValue = item?.value ?? item?.nilai ?? "";
+
+      if (!label || !Number.isFinite(shapValue)) return;
+
+      const isPositive = shapValue >= 0;
+      const sign = isPositive ? "+" : "";
+      const valueText =
+        rawValue === "" || rawValue == null
+          ? ""
+          : ` (${typeof rawValue === "number" ? formatNumber(rawValue) : escapeHtml(rawValue)})`;
+      const chip = document.createElement("div");
+      chip.className = "shap-chip";
+      chip.innerHTML = `
+        <span>${escapeHtml(label)}${valueText}</span>
+        <span class="${isPositive ? "shap-val-pos" : "shap-val-neg"}">${sign}${shapValue.toFixed(3)} SHAP</span>
+      `;
+      container.appendChild(chip);
+      rendered += 1;
+    });
+
+    container.classList.toggle("hidden", rendered === 0);
   }
 
   function selectKecamatan(feature, layer) {
-    if (selectedLayer) {
-      geojsonLayer.resetStyle(selectedLayer);
+    if (state.selectedLayer && state.geojsonLayer) {
+      state.geojsonLayer.resetStyle(state.selectedLayer);
     }
-    selectedLayer = layer;
+
+    state.selectedLayer = layer;
     layer.setStyle({
       weight: 3.5,
-      color: "#0f172a",
-      fillOpacity: 0.95
+      color: "#0a1c2e",
+      fillOpacity: 0.96
     });
+    layer.bringToFront();
 
-    const p = feature.properties;
+    const properties = feature.properties || {};
+    const name = getUnitName(properties);
+    const zone = properties._zone || "Rendah";
+    const score = getScore(properties);
+    const unitKey = properties._unitKey;
+    const code = properties.unit_id ?? properties.kode_kec ?? "-";
+
+    switchTab("tab-detail");
+
     document.getElementById("placeholder-msg").classList.add("hidden");
-    const detailBox = document.getElementById("kecamatan-detail");
-    detailBox.classList.remove("hidden");
+    document.getElementById("kecamatan-detail").classList.remove("hidden");
 
-    // Populate data
-    document.getElementById("detail-nama").textContent = p.kecamatan || p.nama;
-    document.getElementById("detail-kode").textContent = `Kode: ${p.kode_kec || '-'}`;
+    document.getElementById("detail-nama").textContent = `Kecamatan ${name}`;
+    document.getElementById("detail-kode").textContent = `Kode Wilayah: ${code}`;
 
     const badge = document.getElementById("detail-risk-badge");
-    badge.textContent = `Risiko ${p.risk_level}`;
-    badge.className = `risk-badge badge-${(p.risk_level || 'rendah').toLowerCase()}`;
+    badge.textContent = `Zona ${zone}`;
+    badge.className = `gov-badge badge-${zoneKey(zone)}`;
 
-    // Score Bar
-    const scoreVal = (p.risk_score || 0).toFixed(2);
-    document.getElementById("detail-score").textContent = scoreVal;
+    document.getElementById("detail-score").textContent = score.toFixed(2);
+
     const scoreBar = document.getElementById("score-bar");
-    scoreBar.style.width = `${Math.min(scoreVal * 100, 100)}%`;
-    scoreBar.style.backgroundColor = getColor(p.risk_level);
+    scoreBar.style.width = `${Math.min(score * 100, 100)}%`;
+    scoreBar.style.backgroundColor = getZoneColor(zone);
 
-    // Metrics
-    document.getElementById("detail-populasi").textContent = `${(p.populasi_sapi || 0).toLocaleString('id-ID')} ekor`;
-    document.getElementById("detail-kasus").textContent = `${p.kasus_pmk || 0} kasus`;
-    document.getElementById("detail-vaksin").textContent = `${p.cakupan_vaksin_pct || 0}%`;
-    document.getElementById("detail-kepadatan").textContent = `${p.kepadatan_ternak_km2 || 0} ekor/km²`;
-    document.getElementById("detail-hujan").textContent = `${p.curah_hujan_mm || 0} mm`;
+    document.getElementById("detail-populasi").textContent =
+      `${formatNumber(properties.populasi_sapi || 0)} Ekor`;
+    document.getElementById("detail-kasus").textContent =
+      `${formatNumber(properties.jumlah_terinfeksi ?? properties.kasus_pmk ?? 0)} Kasus`;
+    const statusValue = String(properties.status_konfirmasi ?? "").trim();
+    document.getElementById("detail-status").textContent = statusValue
+      ? statusValue.charAt(0).toUpperCase() + statusValue.slice(1)
+      : "\u2014";
+    document.getElementById("detail-vaksin").textContent =
+      `${properties.cakupan_vaksin_pct ?? 0}%`;
+    document.getElementById("detail-kepadatan").textContent =
+      `${formatNumber(properties.kepadatan_ternak_km2 || 0)} Ekor/Km\u00B2`;
+    document.getElementById("detail-hujan").textContent =
+      `${formatNumber(properties.curah_hujan_mm || 0)} mm/bulan`;
 
-    // Explainable AI & DSS
-    document.getElementById("detail-xai").textContent = p.faktor_penjelas_xai || "Analisis faktor risiko belum tersedia.";
+    document.getElementById("detail-xai").textContent =
+      properties.faktor_penjelas_xai ||
+      "Analisis faktor determinan risiko belum tersedia untuk wilayah ini.";
 
-    // Render SHAP Feature Contributions (Top 3 Driver)
-    const shapBox = document.getElementById("detail-shap-container");
-    shapBox.innerHTML = "";
-    if (p.shap_contributions && p.shap_contributions.length > 0) {
-      p.shap_contributions.slice(0, 3).forEach(item => {
-        const chip = document.createElement("div");
-        chip.className = "shap-chip";
-        const isPos = item.shap_value >= 0;
-        const sign = isPos ? "+" : "";
-        const valClass = isPos ? "shap-val-pos" : "shap-val-neg";
-        chip.innerHTML = `<span>${item.label} (${item.value})</span><span class="${valClass}">${sign}${item.shap_value.toFixed(3)} SHAP</span>`;
-        shapBox.appendChild(chip);
-      });
+    renderShapChips(properties.shap_contributions);
+
+    document.getElementById("detail-dss").textContent = generateDSSRecommendation(zone, name);
+
+    const selectElement = document.getElementById("kecamatan-select");
+    if (selectElement && unitKey) {
+      selectElement.value = unitKey;
     }
 
-    document.getElementById("detail-dss").textContent = generateDSSRecommendation(p.risk_level, p.kecamatan);
+    document.querySelectorAll("#ranking-tbody tr").forEach((row) => {
+      row.classList.toggle("selected", row.dataset.unitId === unitKey);
+    });
   }
 
-  // 2. Fetch Ringkasan Statistik Kabupaten
-  fetch("/api/summary")
-    .then(res => res.json())
-    .then(data => {
-      document.getElementById("kpi-populasi").textContent = data.total_populasi_sapi.toLocaleString("id-ID");
-      document.getElementById("kpi-kasus").textContent = data.total_kasus_pmk.toLocaleString("id-ID");
-      document.getElementById("kpi-vaksin").textContent = `${data.rata_cakupan_vaksin}%`;
-      document.getElementById("kpi-tinggi").textContent = data.zonasi.tinggi;
-      if (data.data_source) {
-        document.getElementById("db-badge").textContent = `DB: ${data.data_source}`;
-      }
-      if (data.ai_engine) {
-        document.querySelector(".badge-title").textContent = `AI: ${data.ai_engine}`;
-      }
-    })
-    .catch(err => console.error("Error fetching summary:", err));
+  // ========================================================
+  // 11. TAB NAVIGATION & CETAK
+  // ========================================================
+  function switchTab(tabId) {
+    document.querySelectorAll(".tab-btn").forEach((button) => {
+      button.classList.toggle("active", button.dataset.tab === tabId);
+    });
 
-  // 3. Fetch GeoJSON 22 Kecamatan & Render ke Leaflet
-  fetch("/api/geojson")
-    .then(res => res.json())
-    .then(data => {
-      geojsonLayer = L.geoJSON(data, {
-        style: styleFeature,
-        onEachFeature: (feature, layer) => {
-          const p = feature.properties;
-          layer.bindTooltip(`<strong>${p.kecamatan || p.nama}</strong><br>Risiko: ${p.risk_level}`, {
-            direction: "top",
-            sticky: true
-          });
+    document.querySelectorAll(".tab-content").forEach((content) => {
+      content.classList.toggle("hidden", content.id !== tabId);
+      content.classList.toggle("active", content.id === tabId);
+    });
+  }
 
-          layer.on({
-            mouseover: highlightFeature,
-            mouseout: resetHighlight,
-            click: (e) => {
-              selectKecamatan(feature, layer);
-              map.fitBounds(layer.getBounds(), { maxZoom: 13, padding: [20, 20] });
-            }
-          });
+  document.getElementById("tab-btn-detail").addEventListener("click", () => {
+    switchTab("tab-detail");
+  });
+
+  document.getElementById("tab-btn-ranking").addEventListener("click", () => {
+    switchTab("tab-ranking");
+  });
+
+  document.getElementById("btn-print-report").addEventListener("click", () => {
+    window.print();
+  });
+
+  document.getElementById("kecamatan-select").addEventListener("change", (event) => {
+    const unitKey = event.target.value;
+    const item = state.layerMap[unitKey];
+
+    if (item) {
+      selectKecamatan(item.feature, item.layer);
+      map.fitBounds(item.layer.getBounds(), { maxZoom: 13, padding: [20, 20] });
+    }
+  });
+
+  // ========================================================
+  // 11B. AUTENTIKASI, SESI, DAN RBAC
+  // ========================================================
+  function getCapabilities(role) {
+    return (
+      ROLE_CAPABILITIES[role] || {
+        viewAll: false,
+        inputCase: false,
+        manageUsers: false,
+        exportData: false,
+        printReport: false,
+        viewRanking: false,
+        viewXai: false
+      }
+    );
+  }
+
+  function normalizeRole(value) {
+    const key = String(value ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_");
+    const aliases = {
+      kepaladinas: "kepala_dinas",
+      administrator: "admin",
+      petugas: "petugas_puskeswan",
+      puskeswan: "petugas_puskeswan",
+      analis: "analis_data",
+      koperasi: "peternak"
+    };
+    const normalized = aliases[key] || key;
+    return Object.prototype.hasOwnProperty.call(ROLE_META, normalized) ? normalized : null;
+  }
+
+  function getAuthScopeUnitId() {
+    const capabilities = getCapabilities(state.auth?.role);
+    if (!state.auth || capabilities.viewAll) return null;
+    // Jangan pernah jatuh ke "semua wilayah" bila unit tugas tidak tersedia.
+    return state.auth.unit_id || "__scope_missing__";
+  }
+
+  function normalizeAuthUser(payload, fallbackRole, demoMode = false) {
+    const root = payload && typeof payload === "object" ? payload : {};
+    const candidate =
+      root.user && typeof root.user === "object"
+        ? root.user
+        : root.data?.user && typeof root.data.user === "object"
+          ? root.data.user
+          : root.data && typeof root.data === "object"
+            ? root.data
+            : root;
+    const rawRole =
+      candidate.role ??
+      candidate.peran ??
+      candidate.role_name ??
+      candidate.roleName ??
+      root.role ??
+      root.peran ??
+      fallbackRole;
+    const role = normalizeRole(rawRole);
+
+    if (!role) return null;
+
+    const demo = DEMO_USERS[role] || {};
+    const capabilities = getCapabilities(role);
+    const hasBackendRole = Boolean(rawRole);
+    let unitId =
+      candidate.unit_id ??
+      candidate.unitId ??
+      candidate.wilayah_id ??
+      candidate.kecamatan_id ??
+      demo.unit_id ??
+      null;
+    let unitName =
+      candidate.unit_nama ??
+      candidate.unitNama ??
+      candidate.wilayah_nama ??
+      candidate.kecamatan ??
+      demo.unit_nama ??
+      null;
+
+    if (!capabilities.viewAll && !unitId) {
+      unitId = demo.unit_id ?? null;
+      unitName = unitName || demo.unit_nama || null;
+    }
+
+    return {
+      role,
+      username: candidate.username ?? demo.username ?? null,
+      nama:
+        candidate.nama ??
+        candidate.name ??
+        candidate.nama_lengkap ??
+        demo.nama ??
+        ROLE_META[role].label,
+      unit_id: unitId,
+      unit_nama: unitName,
+      permissions: Array.isArray(candidate.permissions) ? candidate.permissions : [],
+      demo: Boolean(demoMode || root.demo || candidate.demo || !hasBackendRole)
+    };
+  }
+
+  const AuthService = {
+    async login(role) {
+      try {
+        const demo = DEMO_USERS[role] || {};
+        const body = { role, username: demo.username || role };
+        // Backend memakai 33.09.01 sebagai default; kirim unit demo agar
+        // scope frontend dan session backend konsisten di Cepogo (33.09.03).
+        if (demo.unit_id) body.unit_id = demo.unit_id;
+
+        const response = await fetch(API.login, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(body)
+        });
+
+        if (!response.ok) {
+          const error = new Error(`HTTP ${response.status} untuk ${API.login}`);
+          error.status = response.status;
+          throw error;
         }
-      }).addTo(map);
 
-      // Fit peta pas ke batas Boyolali
-      map.fitBounds(geojsonLayer.getBounds(), { padding: [30, 30] });
-    })
-    .catch(err => console.error("Error loading GeoJSON:", err));
+        const payload = await response.json().catch(() => ({}));
+        return (
+          normalizeAuthUser(payload, role, false) || {
+            ...DEMO_USERS[role],
+            role,
+            demo: true
+          }
+        );
+      } catch (error) {
+        // Jangan diam-diam melewati penolakan autentikasi dari backend.
+        if (error.status === 401 || error.status === 403) throw error;
+        console.warn("[SDSS] Login API belum tersedia, memakai sesi demo:", error.message);
+        return { ...DEMO_USERS[role], role, demo: true };
+      }
+    },
+
+    async me(storedUser = null) {
+      try {
+        const payload = await fetchJSON(API.me);
+
+        // Backend mengembalikan 200 dengan authenticated:false untuk guest.
+        // Itu bukan sesi login: demo session boleh dipertahankan, sesi nyata tidak.
+        if (payload && payload.authenticated === false) {
+          if (storedUser?.demo) return storedUser;
+          const error = new Error("Belum ada sesi login aktif.");
+          error.status = 401;
+          throw error;
+        }
+
+        const user = normalizeAuthUser(payload, payload?.role, false);
+        if (!user) {
+          const error = new Error("Response /auth/me tidak memuat peran.");
+          error.status = 401;
+          throw error;
+        }
+        return user;
+      } catch (error) {
+        // 401/403 adalah penolakan autentikasi asli: jangan dibypass.
+        if (error.status === 401 || error.status === 403) throw error;
+        // 404 / network error: endpoint belum tersedia, pakai sesi demo tersimpan.
+        console.warn(
+          "[SDSS] /api/v1/auth/me belum tersedia, memakai sesi tersimpan:",
+          error.message
+        );
+        if (storedUser) return storedUser;
+        throw error;
+      }
+    },
+
+    async logout() {
+      try {
+        await fetch(API.logout, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { Accept: "application/json" }
+        });
+      } catch (error) {
+        console.warn("[SDSS] Logout API tidak tersedia:", error.message);
+      }
+    }
+  };
+
+  function readStoredAuth() {
+    try {
+      const raw = sessionStorage.getItem(AUTH_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return normalizeAuthUser(parsed, parsed?.role, Boolean(parsed?.demo));
+    } catch (error) {
+      console.warn("[SDSS] Sesi tersimpan tidak valid:", error.message);
+      return null;
+    }
+  }
+
+  function persistAuth(user) {
+    try {
+      sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
+    } catch (error) {
+      console.warn("[SDSS] Gagal menyimpan sesi:", error.message);
+    }
+  }
+
+  function clearStoredAuth() {
+    try {
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch (error) {
+      console.warn("[SDSS] Gagal menghapus sesi:", error.message);
+    }
+  }
+
+  function showToast(message, type = "info") {
+    const stack = document.getElementById("toast-stack");
+    if (!stack) return;
+
+    const toast = document.createElement("div");
+    toast.className = `toast is-${type}`;
+    toast.textContent = message;
+    stack.appendChild(toast);
+
+    window.setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transform = "translateY(6px)";
+      window.setTimeout(() => toast.remove(), 180);
+    }, 4200);
+  }
+
+  function setLoginStatus(message, isError = false) {
+    const element = document.getElementById("login-status");
+    if (!element) return;
+    element.textContent = message;
+    element.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function renderLoginRoles() {
+    const grid = document.getElementById("login-role-grid");
+    if (!grid) return;
+
+    grid.innerHTML = "";
+
+    Object.entries(ROLE_META).forEach(([role, meta]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "login-role-btn";
+      button.dataset.role = role;
+      button.innerHTML = `
+        <span class="login-role-avatar">${meta.short}</span>
+        <span class="login-role-name">${meta.label}</span>
+        <span class="login-role-desc">${meta.desc}</span>
+        <span class="login-role-perm">${meta.permission}</span>
+      `;
+      button.addEventListener("click", () => handleLogin(role));
+      grid.appendChild(button);
+    });
+  }
+
+  function showLoginModal() {
+    const overlay = document.getElementById("login-overlay");
+    if (!overlay) return;
+    overlay.classList.remove("hidden");
+    setLoginStatus("");
+    window.setTimeout(() => {
+      overlay.querySelector(".login-role-btn")?.focus();
+    }, 30);
+  }
+
+  function hideLoginModal() {
+    document.getElementById("login-overlay")?.classList.add("hidden");
+    setLoginStatus("");
+  }
+
+  function updateSessionCard() {
+    const user = state.auth;
+    const card = document.getElementById("session-card");
+    if (!card) return;
+
+    card.classList.toggle("hidden", !user);
+    if (!user) return;
+
+    const meta = ROLE_META[user.role] || { label: user.role, short: "?" };
+    const capabilities = getCapabilities(user.role);
+
+    document.getElementById("session-avatar").textContent = meta.short;
+    document.getElementById("session-name").textContent = user.nama || meta.label;
+    document.getElementById("session-role").textContent = `${meta.label}${
+      user.demo ? " \u2022 Demo" : ""
+    }`;
+    document.getElementById("session-scope").textContent = capabilities.viewAll
+      ? "Akses: seluruh Kabupaten Boyolali"
+      : `Wilayah: ${user.unit_nama || user.unit_id || "belum ditetapkan"}`;
+  }
+
+  function renderRoleActions() {
+    const section = document.getElementById("role-actions");
+    const grid = document.getElementById("role-actions-grid");
+    if (!section || !grid) return;
+
+    const role = state.auth?.role;
+    section.classList.toggle("hidden", !role);
+    grid.innerHTML = "";
+    if (!role) return;
+
+    ROLE_ACTIONS.filter((action) => action.roles.includes(role)).forEach((action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `role-action-btn${action.primary ? " is-primary" : ""}`;
+      button.dataset.action = action.id;
+
+      const label =
+        action.id === "focus-unit"
+          ? role === "peternak"
+            ? "Ringkasan Wilayah Saya"
+            : "Wilayah Tugas Saya"
+          : action.label;
+
+      button.innerHTML = `${ACTION_ICONS[action.icon] || ""}<span>${label}</span>`;
+      button.addEventListener("click", () => performRoleAction(action.id));
+      grid.appendChild(button);
+    });
+  }
+
+  function updateAuthUi() {
+    updateSessionCard();
+    renderRoleActions();
+
+    const user = state.auth;
+    const capabilities = getCapabilities(user?.role);
+    const printButton = document.getElementById("btn-print-report");
+    const rankingButton = document.getElementById("tab-btn-ranking");
+    const xaiPanel = document.getElementById("xai-panel");
+    const selectLabel = document.getElementById("kecamatan-select-label");
+
+    if (printButton) {
+      printButton.classList.toggle("hidden", !user || !capabilities.printReport);
+    }
+
+    if (rankingButton) {
+      rankingButton.classList.toggle(
+        "hidden",
+        Boolean(user) && !capabilities.viewRanking
+      );
+    }
+
+    if (xaiPanel) {
+      xaiPanel.classList.toggle("hidden", Boolean(user) && !capabilities.viewXai);
+    }
+
+    if (selectLabel) {
+      selectLabel.textContent = getAuthScopeUnitId()
+        ? "Wilayah Tugas"
+        : "Navigasi Langsung Kecamatan";
+    }
+
+    if (user && !capabilities.viewRanking) {
+      document.getElementById("tab-ranking")?.classList.add("hidden");
+      if (document.getElementById("tab-btn-ranking")?.classList.contains("active")) {
+        switchTab("tab-detail");
+      }
+    }
+  }
+
+  function applyAuthSession(user) {
+    state.auth = user;
+    updateAuthUi();
+
+    if (state.features.length) {
+      updateHeader(state.features, state.metadata || {});
+    }
+  }
+
+  function csvCell(value) {
+    return `"${String(value ?? "").replace(/"/g, '""')}"`;
+  }
+
+  function exportAnonymizedCsv() {
+    const capabilities = getCapabilities(state.auth?.role);
+    if (!capabilities.exportData) {
+      showToast("Peran Anda tidak memiliki izin ekspor data.", "error");
+      return;
+    }
+
+    if (!state.features.length) {
+      showToast("Belum ada data untuk diekspor.", "error");
+      return;
+    }
+
+    const header = [
+      "unit_id",
+      "nama",
+      "jenis_unit",
+      "periode",
+      "kelas_zona",
+      "skor_komposit"
+    ];
+    const rows = state.features.map((feature) => {
+      const properties = feature.properties || {};
+      return [
+        properties.unit_id ?? properties._unitKey ?? "",
+        getUnitName(properties),
+        properties.jenis_unit ?? "kecamatan",
+        properties.periode ?? state.periode ?? "",
+        properties._zone ?? "",
+        getScore(properties).toFixed(2)
+      ];
+    });
+    const csv = [header, ...rows]
+      .map((row) => row.map(csvCell).join(","))
+      .join("\r\n");
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `sdss_zonasi_anonim_${state.periode || "terbaru"}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    showToast("Data zonasi anonim berhasil diekspor.", "success");
+  }
+
+  function focusUnitSummary() {
+    const unitId = getAuthScopeUnitId();
+    const item = unitId ? state.layerMap[unitId] : null;
+
+    if (item) {
+      selectKecamatan(item.feature, item.layer);
+      map.fitBounds(item.layer.getBounds(), { maxZoom: 13, padding: [20, 20] });
+      return;
+    }
+
+    switchTab("tab-detail");
+    showToast("Pilih wilayah pada peta untuk melihat ringkasan.", "info");
+  }
+
+  function openCaseModal() {
+    const capabilities = getCapabilities(state.auth?.role);
+    if (!capabilities.inputCase) {
+      showToast("Peran Anda tidak memiliki izin input kasus.", "error");
+      return;
+    }
+
+    const overlay = document.getElementById("case-overlay");
+    const select = document.getElementById("kasus-unit");
+    const dateInput = document.getElementById("kasus-tanggal");
+    const countInput = document.getElementById("kasus-jumlah");
+    const statusSelect = document.getElementById("kasus-status");
+    const scopeNote = document.getElementById("kasus-scope-note");
+    const msgElement = document.getElementById("kasus-message");
+    const periodBtn = document.getElementById("btn-case-period");
+
+    if (!overlay || !select) return;
+
+    msgElement.className = "case-message hidden";
+    msgElement.textContent = "";
+    periodBtn.classList.add("hidden");
+
+    // Populate unit dropdown for case report
+    const scopedUnit = getAuthScopeUnitId();
+    const allFeatures = state.features || [];
+    const sortedFeatures = [...allFeatures].sort((a, b) =>
+      getUnitName(a.properties).localeCompare(getUnitName(b.properties), "id", {
+        sensitivity: "base"
+      })
+    );
+
+    select.innerHTML = "";
+    sortedFeatures.forEach((feature) => {
+      const p = feature.properties || {};
+      const unitId = p.unit_id || p._unitKey || "";
+      const unitName = getUnitName(p);
+      if (scopedUnit && scopedUnit !== "__scope_missing__" && unitId !== scopedUnit) {
+        return;
+      }
+      const option = document.createElement("option");
+      option.value = unitId;
+      option.textContent = `Kecamatan ${unitName} (${unitId})`;
+      select.appendChild(option);
+    });
+
+    if (scopedUnit && scopedUnit !== "__scope_missing__") {
+      const match = sortedFeatures.find(
+        (f) => (f.properties?.unit_id || f.properties?._unitKey) === scopedUnit
+      );
+      if (match) {
+        select.value = scopedUnit;
+        select.disabled = true;
+      }
+    } else {
+      select.disabled = false;
+      if (select.options.length > 0 && !select.value) {
+        select.selectedIndex = 0;
+      }
+    }
+
+    if (scopeNote) {
+      scopeNote.textContent = scopedUnit
+        ? `Wilayah tugas terikat: ${state.auth?.unit_nama || scopedUnit}`
+        : "Akses penuh: pilih wilayah kecamatan untuk laporan kasus";
+    }
+
+    if (dateInput && !dateInput.value) {
+      const today = new Date().toISOString().slice(0, 10);
+      dateInput.value = today;
+    }
+
+    if (countInput && !countInput.value) {
+      countInput.value = "";
+    }
+
+    if (statusSelect) {
+      statusSelect.value = "suspek";
+    }
+
+    overlay.classList.remove("hidden");
+    window.setTimeout(() => countInput?.focus(), 50);
+  }
+
+  function hideCaseModal() {
+    document.getElementById("case-overlay")?.classList.add("hidden");
+  }
+
+  async function handleCaseSubmit(event) {
+    event.preventDefault();
+
+    // Pertahanan tambahan: backend juga menolak 403, frontend tidak boleh
+    // mengirim laporan dari peran baca-saja meski modal sempat terbuka.
+    if (!getCapabilities(state.auth?.role).inputCase) {
+      showToast("Peran Anda tidak memiliki izin input kasus.", "error");
+      return;
+    }
+
+    const unitId = document.getElementById("kasus-unit")?.value;
+    const tanggal = document.getElementById("kasus-tanggal")?.value;
+    const jumlahTerinfeksi = parseInt(
+      document.getElementById("kasus-jumlah")?.value,
+      10
+    );
+    const statusKonfirmasi = document.getElementById("kasus-status")?.value;
+    const msgElement = document.getElementById("kasus-message");
+    const periodBtn = document.getElementById("btn-case-period");
+
+    if (!unitId || !tanggal || !Number.isFinite(jumlahTerinfeksi) || jumlahTerinfeksi < 1 || !statusKonfirmasi) {
+      if (msgElement) {
+        msgElement.className = "case-message is-error";
+        msgElement.textContent = "Mohon lengkapi semua field formulir dengan valid.";
+      }
+      return;
+    }
+
+    const payload = {
+      unit_id: unitId,
+      tanggal,
+      jumlah_terinfeksi: jumlahTerinfeksi,
+      status_konfirmasi: statusKonfirmasi
+    };
+
+    const submitBtn = document.getElementById("btn-submit-kasus");
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      let savedViaApi = false;
+      let networkError = null;
+      let apiError = null;
+      try {
+        const res = await fetch(API.kasus, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          savedViaApi = true;
+        } else if (res.status === 404) {
+          // Endpoint belum tersedia: fallback lokal masih diperbolehkan.
+          networkError = `HTTP ${res.status} (endpoint belum aktif)`;
+        } else {
+          // 400/401/403/500 adalah penolakan nyata dari backend.
+          const detail = await res.json().catch(() => ({}));
+          apiError =
+            detail.error ||
+            detail.message ||
+            `Backend menolak laporan (HTTP ${res.status}).`;
+        }
+      } catch (err) {
+        networkError = err.message;
+      }
+
+      // Penolakan backend (mis. peternak 403) tidak boleh dibypass ke localStorage.
+      if (apiError) {
+        if (msgElement) {
+          msgElement.className = "case-message is-error";
+          msgElement.textContent = apiError;
+        }
+        showToast(apiError, "error");
+        return;
+      }
+
+      if (networkError) {
+        console.warn(
+          "[SDSS] Endpoint /api/v1/kasus belum aktif, memakai localStorage:",
+          networkError
+        );
+      }
+
+      // localStorage hanya dipakai sebagai cadangan jika API tidak tersedia,
+      // agar laporan yang sudah tersimpan di server tidak dobel saat sinkronisasi.
+      if (!savedViaApi) {
+        try {
+          const stored = JSON.parse(localStorage.getItem("sdss.cases.v1") || "[]");
+          stored.push({ ...payload, savedAt: new Date().toISOString() });
+          localStorage.setItem("sdss.cases.v1", JSON.stringify(stored));
+        } catch (storageErr) {
+          console.warn("[SDSS] Gagal menyimpan ke localStorage:", storageErr.message);
+        }
+      }
+
+      if (msgElement) {
+        msgElement.className = "case-message is-success";
+        msgElement.textContent = savedViaApi
+          ? "Laporan kasus berhasil disimpan dan dikirim ke server."
+          : "Laporan kasus tersimpan secara lokal (prototipe). Menunggu sinkronisasi backend.";
+      }
+
+      showToast("Laporan kasus PMK berhasil dicatat.", "success");
+
+      const reportPeriode = tanggal.slice(0, 7);
+      if (reportPeriode && reportPeriode !== state.periode) {
+        if (periodBtn) {
+          periodBtn.classList.remove("hidden");
+          periodBtn.dataset.targetPeriode = reportPeriode;
+          periodBtn.textContent = `Buka Periode ${formatPeriodeLabel(reportPeriode)}`;
+        }
+      }
+
+      window.setTimeout(() => {
+        hideCaseModal();
+        loadData(state.periode);
+      }, 1200);
+    } catch (error) {
+      console.error("[SDSS] Gagal menyimpan laporan kasus:", error);
+      if (msgElement) {
+        msgElement.className = "case-message is-error";
+        msgElement.textContent = "Gagal menyimpan laporan kasus. Coba lagi.";
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  }
+
+  function bindCaseEvents() {
+    document.getElementById("btn-close-kasus")?.addEventListener("click", hideCaseModal);
+    document.getElementById("btn-cancel-kasus")?.addEventListener("click", hideCaseModal);
+    document.getElementById("kasus-form")?.addEventListener("submit", handleCaseSubmit);
+    document.getElementById("btn-case-period")?.addEventListener("click", (event) => {
+      const targetPeriode = event.currentTarget.dataset.targetPeriode;
+      hideCaseModal();
+      if (targetPeriode) {
+        syncPeriodeSelect(targetPeriode);
+        loadData(targetPeriode);
+      }
+    });
+  }
+
+  function performRoleAction(actionId) {
+    const capabilities = getCapabilities(state.auth?.role);
+
+    if (actionId === "input-case") {
+      openCaseModal();
+      return;
+    }
+
+    if (actionId === "ranking") {
+      if (!capabilities.viewRanking) {
+        showToast("Peran Anda tidak memiliki akses daftar prioritas.", "error");
+        return;
+      }
+      switchTab("tab-ranking");
+      return;
+    }
+
+    if (actionId === "export-data") {
+      exportAnonymizedCsv();
+      return;
+    }
+
+    if (actionId === "manage-users") {
+      if (!capabilities.manageUsers) {
+        showToast("Peran Anda tidak memiliki akses manajemen pengguna.", "error");
+        return;
+      }
+      showToast("Modul manajemen pengguna disiapkan untuk Tahap 2.", "info");
+      return;
+    }
+
+    if (actionId === "focus-unit") {
+      focusUnitSummary();
+    }
+  }
+
+  async function handleLogin(role) {
+    const buttons = document.querySelectorAll(".login-role-btn");
+    buttons.forEach((button) => {
+      button.disabled = true;
+    });
+    setLoginStatus(`Menghubungkan sebagai ${ROLE_META[role]?.label || role}\u2026`);
+
+    try {
+      const user = await AuthService.login(role);
+      if (!user) throw new Error("Peran tidak dikenali.");
+
+      persistAuth(user);
+      applyAuthSession(user);
+      hideLoginModal();
+      loadData(state.periode);
+      showToast(
+        `Masuk sebagai ${ROLE_META[user.role]?.label || user.role}${
+          user.demo ? " (mode demo)" : ""
+        }.`,
+        "success"
+      );
+    } catch (error) {
+      console.error("[SDSS] Login gagal:", error);
+      if (error.status === 401 || error.status === 403) {
+        setLoginStatus("Peran ini ditolak oleh server. Hubungi admin.", true);
+      } else {
+        setLoginStatus("Gagal memulai sesi. Coba lagi.", true);
+      }
+    } finally {
+      buttons.forEach((button) => {
+        button.disabled = false;
+      });
+    }
+  }
+
+  async function handleLogout() {
+    await AuthService.logout();
+    clearStoredAuth();
+    state.auth = null;
+    updateAuthUi();
+    showLoginModal();
+    loadData(state.periode);
+    showToast("Sesi berakhir. Silakan masuk kembali.", "info");
+  }
+
+  async function verifySession(storedUser) {
+    try {
+      const user = await AuthService.me(storedUser);
+      const changed =
+        !storedUser ||
+        storedUser.role !== user.role ||
+        String(storedUser.unit_id || "") !== String(user.unit_id || "");
+
+      persistAuth(user);
+      applyAuthSession(user);
+      hideLoginModal();
+
+      if (changed) loadData(state.periode);
+    } catch (error) {
+      // 401/403: sesi ditolak backend, hapus dan minta login ulang.
+      if (error.status === 401 || error.status === 403) {
+        clearStoredAuth();
+        state.auth = null;
+        updateAuthUi();
+        showLoginModal();
+        loadData(state.periode);
+        return;
+      }
+
+      // 404/network error tanpa sesi tersimpan: minta pilih peran demo.
+      if (!storedUser) {
+        showLoginModal();
+      }
+    }
+  }
+
+  function bindAuthEvents() {
+    document.getElementById("btn-logout")?.addEventListener("click", handleLogout);
+  }
+
+  // ========================================================
+  // 12. ERROR TOAST & LOAD DATA
+  // ========================================================
+  function showMapError(message) {
+    let element = document.getElementById("map-error-toast");
+
+    if (!element) {
+      element = document.createElement("div");
+      element.id = "map-error-toast";
+      element.className = "map-error-toast";
+      document.querySelector(".gov-map-container")?.appendChild(element);
+    }
+
+    element.textContent = message;
+    element.classList.add("visible");
+  }
+
+  function hideMapError() {
+    const element = document.getElementById("map-error-toast");
+    if (element) element.classList.remove("visible");
+  }
+
+  async function loadData(periode) {
+    const token = ++state.loadToken;
+    state.isLoading = true;
+    state.periodeError = null;
+    updatePeriodeUi(periode || state.periode);
+    document.querySelector(".gov-map-container")?.setAttribute("aria-busy", "true");
+
+    try {
+      const { data, source } = await loadZonasi(periode);
+
+      if (token !== state.loadToken) return;
+
+      state.dataSource = source;
+
+      const prepared = prepareFeatures(data);
+
+      if (!prepared.features.length) {
+        throw new Error("Response zonasi tidak memiliki feature.");
+      }
+
+      const scopeUnit = getAuthScopeUnitId();
+      let features = prepared.features;
+
+      if (scopeUnit) {
+        if (scopeUnit === "__scope_missing__") {
+          throw new Error(
+            "Akun Anda belum memiliki wilayah tugas. Hubungi admin untuk penetapan unit."
+          );
+        }
+
+        const targetUnit = String(scopeUnit).trim();
+        const targetName = String(state.auth?.unit_nama || "").trim().toLowerCase();
+
+        features = features.filter((feature) => {
+          const properties = feature.properties || {};
+          if (String(properties._unitKey || "").trim() === targetUnit) return true;
+          return targetName && getUnitName(properties).toLowerCase() === targetName;
+        });
+
+        if (!features.length) {
+          throw new Error(
+            `Wilayah tugas ${
+              state.auth?.unit_nama || scopeUnit
+            } tidak ditemukan pada data zonasi periode ini.`
+          );
+        }
+      }
+
+      state.features = features;
+      state.periode =
+        prepared.metadata?.periode || (source === "v1" ? periode : null) || null;
+
+      renderMap(features, prepared.metadata);
+      populateDropdown(features);
+      renderRankingTable(features);
+      renderRangeElements(prepared.ranges);
+
+      let summary = null;
+      if (!scopeUnit) {
+        try {
+          const summaryResult = await loadSummary(state.periode || periode);
+          summary = summaryResult.data;
+        } catch (error) {
+          console.warn("[SDSS] Ringkasan gagal dimuat, memakai agregasi frontend:", error.message);
+        }
+      }
+
+      if (token !== state.loadToken) return;
+
+      updateKpi(summary, features);
+      syncPeriodeSelect(state.periode);
+      hideMapError();
+
+      if (scopeUnit && features.length === 1) {
+        const unitKey = features[0].properties?._unitKey;
+        const item = state.layerMap[unitKey];
+        if (item) {
+          selectKecamatan(item.feature, item.layer);
+          map.fitBounds(item.layer.getBounds(), { maxZoom: 13, padding: [20, 20] });
+        }
+      }
+    } catch (error) {
+      if (token !== state.loadToken) return;
+
+      console.error("[SDSS] Gagal memuat data zonasi:", error);
+      const isScopeError =
+        error.message?.startsWith("Akun Anda") || error.message?.startsWith("Wilayah tugas");
+      showMapError(
+        isScopeError
+          ? error.message
+          : "Gagal memuat data zonasi. Pastikan backend aktif dan coba muat ulang."
+      );
+
+      if (periode) {
+        state.periodeError = `Gagal memuat periode ${formatPeriodeLabel(
+          periode
+        )}. Data sebelumnya tetap ditampilkan.`;
+      }
+    } finally {
+      if (token === state.loadToken) {
+        state.isLoading = false;
+        updatePeriodeUi();
+        document.querySelector(".gov-map-container")?.setAttribute("aria-busy", "false");
+      }
+    }
+  }
+
+  // ========================================================
+  // 13. START
+  // ========================================================
+  document.getElementById("periode-select")?.addEventListener("change", (event) => {
+    const periode = event.target.value;
+    if (!isValidPeriode(periode) || periode === state.periode) return;
+    loadData(periode);
+  });
+
+  renderLoginRoles();
+  bindAuthEvents();
+  bindCaseEvents();
+
+  const storedUser = readStoredAuth();
+  if (storedUser) {
+    applyAuthSession(storedUser);
+  } else {
+    updateAuthUi();
+  }
+
+  loadPeriodeOptions();
+  loadData();
+  verifySession(storedUser);
 });
