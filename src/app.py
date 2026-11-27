@@ -1,10 +1,16 @@
 import csv
 import json
+import sys
 from pathlib import Path
 from flask import Flask, jsonify, render_template, request, session
 
+# Pastikan folder src dikenali oleh resolver Python
+SRC_DIR = Path(__file__).resolve().parent
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
 try:
-    from database import fetch_pmk_records, init_database
+    from database import fetch_pmk_records, fetch_zonasi_geojson_postgis, init_database
     HAS_DB_MODULE = True
 except ImportError:
     HAS_DB_MODULE = False
@@ -23,12 +29,12 @@ SPATIAL_FILE = BASE_DIR / "data" / "spatial" / "Kabupaten Boyolali-KECAMATAN.geo
 DATA_FILE = BASE_DIR / "data" / "raw" / "data_pmk_boyolali_template.csv"
 
 
-def load_pmk_data():
-    """Membaca data PMK 22 kecamatan dari MySQL, dengan fallback ke CSV."""
+def load_pmk_data(periode: str = "2026-11"):
+    """Membaca data PMK 22 kecamatan dari PostgreSQL PostGIS, dengan fallback ke CSV."""
     if HAS_DB_MODULE:
-        db_data = fetch_pmk_records()
+        db_data = fetch_pmk_records(periode)
         if db_data:
-            return db_data, "MySQL (Laragon)"
+            return db_data, "PostgreSQL 16 + PostGIS 3.6"
 
     # Fallback ke CSV jika MySQL tidak terhubung
     data = {}
@@ -55,6 +61,33 @@ def load_pmk_data():
     return data, "CSV (Local File)"
 
 
+ZONA_4 = ("Rendah", "Sedang", "Tinggi", "Sangat Tinggi")
+
+
+def dari_postgres(source: str) -> bool:
+    """Menandakan apakah data berasal dari PostgreSQL/PostGIS (bukan fallback CSV)."""
+    return str(source).startswith("PostgreSQL")
+
+
+def finalisasi_kelas(props: dict, source: str) -> tuple:
+    """
+    Menentukan kelas zona final (4 kelas cetak biru).
+
+    Jika sumber data adalah PostGIS, `risk_level` berasal langsung dari tabel
+    `zona` (skor komposit MCDM + aturan override) dan tidak ditimpa model AI.
+    Untuk fallback CSV, klasifikasi 3 kelas lama dipetakan ke 4 kelas.
+    """
+    kasus = int(props.get("kasus_pmk", props.get("jumlah_terinfeksi", 0)) or 0)
+    score = float(props.get("risk_score", 0.0) or 0.0)
+
+    if dari_postgres(source):
+        kelas = str(props.get("risk_level") or "Rendah").strip()
+        if kelas in ZONA_4:
+            return round(score, 2), kelas
+
+    return round(score, 2), map_to_4_zones(score, props.get("risk_level"), kasus)
+
+
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -69,7 +102,8 @@ def get_geojson():
     with open(SPATIAL_FILE, mode="r", encoding="utf-8") as f:
         geojson = json.load(f)
 
-    pmk_data, source = load_pmk_data()
+    periode = request.args.get("periode", "2026-11")
+    pmk_data, source = load_pmk_data(periode)
 
     # Spatial Join sederhana di backend
     for feature in geojson.get("features", []):
@@ -80,12 +114,16 @@ def get_geojson():
         matched = pmk_data.get(kode) or pmk_data.get(nama)
         if matched:
             props.update(matched)
-            # Jalankan prediksi AI & SHAP secara real-time jika modul tersedia
+            # Jalankan prediksi AI & SHAP sebagai pendamping (bukan penimpa zona DB)
             if HAS_AI_MODULE:
                 ai_res = predict_and_explain(matched)
                 if ai_res:
-                    props["risk_score"] = ai_res["risk_score"]
-                    props["risk_level"] = ai_res["risk_level"]
+                    if dari_postgres(source):
+                        props["ai_risk_score"] = ai_res["risk_score"]
+                        props["ai_risk_level"] = ai_res["risk_level"]
+                    else:
+                        props["risk_score"] = ai_res["risk_score"]
+                        props["risk_level"] = ai_res["risk_level"]
                     props["faktor_penjelas_xai"] = ai_res["xai_summary"]
                     props["shap_contributions"] = ai_res["shap_contributions"]
         else:
@@ -98,25 +136,41 @@ def get_geojson():
                 "faktor_penjelas_xai": "Data belum tersedia."
             })
 
+        if matched:
+            skor, kelas_4 = finalisasi_kelas(props, source)
+            props["risk_score"] = skor
+            props["risk_level"] = kelas_4
+            props["kelas_zona"] = kelas_4
+            props["skor_komposit"] = skor
+        else:
+            # Wilayah tanpa data tidak boleh otomatis dianggap Rendah
+            props["kelas_zona"] = "Tidak Diketahui"
+            props["skor_komposit"] = 0.0
+        props["unit_id"] = props.get("kode_kec", kode)
+        props["periode"] = periode
+
     return jsonify(geojson)
 
 
 @app.route("/api/summary")
 def get_summary():
-    """Menghitung ringkasan statistik Kabupaten Boyolali."""
-    pmk_data, source = load_pmk_data()
+    """Menghitung ringkasan statistik Kabupaten Boyolali (4 kelas zona)."""
+    periode = request.args.get("periode", "2026-11")
+    pmk_data, source = load_pmk_data(periode)
     # Unique records by kode_kec
     unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
 
     total_populasi = sum(int(r["populasi_sapi"]) for r in unique_records)
     total_kasus = sum(int(r["kasus_pmk"]) for r in unique_records)
     avg_vaksin = sum(float(r["cakupan_vaksin_pct"]) for r in unique_records) / (len(unique_records) or 1)
-    
-    zona_tinggi = sum(1 for r in unique_records if r.get("risk_level") == "Tinggi")
-    zona_sedang = sum(1 for r in unique_records if r.get("risk_level") == "Sedang")
-    zona_rendah = sum(1 for r in unique_records if r.get("risk_level") == "Rendah")
+
+    zona = {"Rendah": 0, "Sedang": 0, "Tinggi": 0, "Sangat Tinggi": 0}
+    for r in unique_records:
+        _, kelas = finalisasi_kelas(r, source)
+        zona[kelas] = zona.get(kelas, 0) + 1
 
     return jsonify({
+        "periode": periode,
         "total_kecamatan": len(unique_records),
         "total_populasi_sapi": total_populasi,
         "total_kasus_pmk": total_kasus,
@@ -124,9 +178,10 @@ def get_summary():
         "data_source": source,
         "ai_engine": "Random Forest + SHAP XAI (Trained)" if HAS_AI_MODULE else "Simulasi",
         "zonasi": {
-            "tinggi": zona_tinggi,
-            "sedang": zona_sedang,
-            "rendah": zona_rendah
+            "sangat_tinggi": zona["Sangat Tinggi"],
+            "tinggi": zona["Tinggi"],
+            "sedang": zona["Sedang"],
+            "rendah": zona["Rendah"]
         }
     })
 
@@ -168,14 +223,25 @@ def map_to_4_zones(score, level="Rendah", kasus=0):
 
 @app.route("/api/v1/periode", methods=["GET"])
 def get_periode():
-    """Mengembalikan daftar periode yang tersedia (format YYYY-MM)."""
-    # 24-36 bulan multi-periode (2024-01 s/d 2026-11)
-    periodes = [
-        f"{th}-{bl:02d}"
-        for th in range(2024, 2027)
-        for bl in range(1, 13)
-        if not (th == 2026 and bl > 11)
-    ]
+    """Mengembalikan daftar periode yang tersedia (format YYYY-MM) dari dataset multi-periode."""
+    csv_path = BASE_DIR / "data" / "processed" / "data_pmk_boyolali_multi_periode.csv"
+    periodes = []
+    if csv_path.exists():
+        with open(csv_path, mode="r", encoding="utf-8") as f:
+            periodes = sorted({
+                row["periode"].strip()
+                for row in csv.DictReader(f)
+                if row.get("periode", "").strip()
+            })
+
+    # Fallback jika dataset belum dibangun: 36 bulan (2024-01 s/d 2026-12)
+    if not periodes:
+        periodes = [
+            f"{th}-{bl:02d}"
+            for th in range(2024, 2027)
+            for bl in range(1, 13)
+        ]
+
     return jsonify({
         "periode_terbaru": periodes[-1],
         "total_periode": len(periodes),
@@ -197,7 +263,7 @@ def get_zonasi_v1():
     with open(SPATIAL_FILE, mode="r", encoding="utf-8") as f:
         geojson = json.load(f)
 
-    pmk_data, source = load_pmk_data()
+    pmk_data, source = load_pmk_data(periode)
 
     for feature in geojson.get("features", []):
         props = feature.get("properties", {})
@@ -210,8 +276,12 @@ def get_zonasi_v1():
             if HAS_AI_MODULE:
                 ai_res = predict_and_explain(matched)
                 if ai_res:
-                    props["risk_score"] = ai_res["risk_score"]
-                    props["risk_level"] = ai_res["risk_level"]
+                    if dari_postgres(source):
+                        props["ai_risk_score"] = ai_res["risk_score"]
+                        props["ai_risk_level"] = ai_res["risk_level"]
+                    else:
+                        props["risk_score"] = ai_res["risk_score"]
+                        props["risk_level"] = ai_res["risk_level"]
                     props["faktor_penjelas_xai"] = ai_res["xai_summary"]
                     props["shap_contributions"] = ai_res["shap_contributions"]
         else:
@@ -227,22 +297,26 @@ def get_zonasi_v1():
             })
 
         # Standarisasi Kontrak Resmi Cetak Biru (Lampiran B)
-        score = float(props.get("risk_score", 0.0))
-        kasus = int(props.get("kasus_pmk", 0))
-        kelas_4 = map_to_4_zones(score, props.get("risk_level"), kasus)
+        # Sumber kelas zona: tabel `zona` di PostGIS (bukan hasil model AI lama)
+        skor, kelas_4 = finalisasi_kelas(props, source)
+        kasus = int(props.get("kasus_pmk", props.get("jumlah_terinfeksi", 0)) or 0)
 
         props["unit_id"] = props.get("kode_kec", kode)
         props["nama"] = props.get("kecamatan", props.get("WADMKC", nama.title()))
         props["jenis_unit"] = "kecamatan"
         props["periode"] = periode
         props["kelas_zona"] = kelas_4
-        props["skor_komposit"] = round(score, 2)
+        props["skor_komposit"] = skor
         props["jumlah_terinfeksi"] = kasus
-        props["cakupan_vaksin_pct"] = int(props.get("cakupan_vaksin_pct", 0))
-        props["status_konfirmasi"] = "konfirmasi" if kasus > 0 else "suspek"
+        props["cakupan_vaksin_pct"] = int(props.get("cakupan_vaksin_pct", 0) or 0)
+        props["status_konfirmasi"] = (
+            props.get("status_konfirmasi")
+            or ("konfirmasi" if kasus > 0 else "suspek")
+        )
 
         # Alias kompatibilitas mundur
         props["risk_level"] = kelas_4
+        props["risk_score"] = skor
 
     # Bungkus dengan metadata resmi
     response_payload = {
@@ -290,7 +364,7 @@ def get_wilayah_v1():
 def get_summary_v1():
     """Ringkasan statistik Kabupaten Boyolali dengan distribusi 4 Zona."""
     periode = request.args.get("periode", "2026-11")
-    pmk_data, source = load_pmk_data()
+    pmk_data, source = load_pmk_data(periode)
     unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
 
     total_populasi = sum(int(r.get("populasi_sapi", 0)) for r in unique_records)
@@ -299,7 +373,7 @@ def get_summary_v1():
 
     counts = {"Rendah": 0, "Sedang": 0, "Tinggi": 0, "Sangat Tinggi": 0}
     for r in unique_records:
-        z = map_to_4_zones(r.get("risk_score"), r.get("risk_level"), int(r.get("kasus_pmk", 0)))
+        _, z = finalisasi_kelas(r, source)
         counts[z] = counts.get(z, 0) + 1
 
     return jsonify({

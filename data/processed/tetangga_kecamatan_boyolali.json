@@ -1,0 +1,256 @@
+{
+  "33.09.08": {
+    "kecamatan": "Sawit",
+    "luas_km2": 18.7,
+    "jarak_pasar_hewan_km": 12.51,
+    "jarak_rph_km": 7.18,
+    "tetangga": [
+      "33.09.09",
+      "33.09.07"
+    ]
+  },
+  "33.09.09": {
+    "kecamatan": "Banyudono",
+    "luas_km2": 27.5,
+    "jarak_pasar_hewan_km": 12.09,
+    "jarak_rph_km": 7.34,
+    "tetangga": [
+      "33.09.08",
+      "33.09.07",
+      "33.09.10",
+      "33.09.11"
+    ]
+  },
+  "33.09.02": {
+    "kecamatan": "Ampel",
+    "luas_km2": 31.4,
+    "jarak_pasar_hewan_km": 1.0,
+    "jarak_rph_km": 0.72,
+    "tetangga": [
+      "33.09.03",
+      "33.09.05",
+      "33.09.20"
+    ]
+  },
+  "33.09.03": {
+    "kecamatan": "Cepogo",
+    "luas_km2": 55.13,
+    "jarak_pasar_hewan_km": 6.3,
+    "jarak_rph_km": 6.6,
+    "tetangga": [
+      "33.09.02",
+      "33.09.01",
+      "33.09.04",
+      "33.09.05",
+      "33.09.20"
+    ]
+  },
+  "33.09.01": {
+    "kecamatan": "Selo",
+    "luas_km2": 60.26,
+    "jarak_pasar_hewan_km": 12.68,
+    "jarak_rph_km": 12.95,
+    "tetangga": [
+      "33.09.03",
+      "33.09.20"
+    ]
+  },
+  "33.09.06": {
+    "kecamatan": "Mojosongo",
+    "luas_km2": 45.08,
+    "jarak_pasar_hewan_km": 3.53,
+    "jarak_rph_km": 1.8,
+    "tetangga": [
+      "33.09.07",
+      "33.09.04",
+      "33.09.05"
+    ]
+  },
+  "33.09.07": {
+    "kecamatan": "Teras",
+    "luas_km2": 31.49,
+    "jarak_pasar_hewan_km": 7.8,
+    "jarak_rph_km": 2.9,
+    "tetangga": [
+      "33.09.08",
+      "33.09.09",
+      "33.09.06",
+      "33.09.10"
+    ]
+  },
+  "33.09.04": {
+    "kecamatan": "Musuk",
+    "luas_km2": 35.59,
+    "jarak_pasar_hewan_km": 5.43,
+    "jarak_rph_km": 6.44,
+    "tetangga": [
+      "33.09.03",
+      "33.09.06",
+      "33.09.05",
+      "33.09.21"
+    ]
+  },
+  "33.09.05": {
+    "kecamatan": "Boyolali",
+    "luas_km2": 29.68,
+    "jarak_pasar_hewan_km": 2.35,
+    "jarak_rph_km": 2.82,
+    "tetangga": [
+      "33.09.02",
+      "33.09.03",
+      "33.09.06",
+      "33.09.04"
+    ]
+  },
+  "33.09.10": {
+    "kecamatan": "Sambi",
+    "luas_km2": 50.36,
+    "jarak_pasar_hewan_km": 7.87,
+    "jarak_rph_km": 10.15,
+    "tetangga": [
+      "33.09.09",
+      "33.09.07",
+      "33.09.13",
+      "33.09.11",
+      "33.09.12"
+    ]
+  },
+  "33.09.19": {
+    "kecamatan": "Juwangi",
+    "luas_km2": 96.31,
+    "jarak_pasar_hewan_km": 19.57,
+    "jarak_rph_km": 34.91,
+    "tetangga": [
+      "33.09.17",
+      "33.09.18",
+      "33.09.22"
+    ]
+  },
+  "33.09.13": {
+    "kecamatan": "Simo",
+    "luas_km2": 51.32,
+    "jarak_pasar_hewan_km": 2.88,
+    "jarak_rph_km": 13.86,
+    "tetangga": [
+      "33.09.10",
+      "33.09.14",
+      "33.09.12",
+      "33.09.15",
+      "33.09.16"
+    ]
+  },
+  "33.09.14": {
+    "kecamatan": "Karanggede",
+    "luas_km2": 46.75,
+    "jarak_pasar_hewan_km": 1.39,
+    "jarak_rph_km": 15.15,
+    "tetangga": [
+      "33.09.13",
+      "33.09.18",
+      "33.09.15"
+    ]
+  },
+  "33.09.11": {
+    "kecamatan": "Ngemplak",
+    "luas_km2": 39.64,
+    "jarak_pasar_hewan_km": 15.57,
+    "jarak_rph_km": 16.19,
+    "tetangga": [
+      "33.09.09",
+      "33.09.10",
+      "33.09.12"
+    ]
+  },
+  "33.09.12": {
+    "kecamatan": "Nogosari",
+    "luas_km2": 55.65,
+    "jarak_pasar_hewan_km": 11.21,
+    "jarak_rph_km": 17.35,
+    "tetangga": [
+      "33.09.10",
+      "33.09.13",
+      "33.09.11",
+      "33.09.16"
+    ]
+  },
+  "33.09.17": {
+    "kecamatan": "Kemusu",
+    "luas_km2": 84.63,
+    "jarak_pasar_hewan_km": 15.71,
+    "jarak_rph_km": 30.61,
+    "tetangga": [
+      "33.09.19",
+      "33.09.18",
+      "33.09.15",
+      "33.09.16"
+    ]
+  },
+  "33.09.18": {
+    "kecamatan": "Wonosegoro",
+    "luas_km2": 57.52,
+    "jarak_pasar_hewan_km": 8.29,
+    "jarak_rph_km": 23.62,
+    "tetangga": [
+      "33.09.19",
+      "33.09.14",
+      "33.09.17",
+      "33.09.15",
+      "33.09.22"
+    ]
+  },
+  "33.09.15": {
+    "kecamatan": "Klego",
+    "luas_km2": 56.3,
+    "jarak_pasar_hewan_km": 6.37,
+    "jarak_rph_km": 19.56,
+    "tetangga": [
+      "33.09.13",
+      "33.09.14",
+      "33.09.17",
+      "33.09.18",
+      "33.09.16"
+    ]
+  },
+  "33.09.16": {
+    "kecamatan": "Andong",
+    "luas_km2": 56.22,
+    "jarak_pasar_hewan_km": 11.47,
+    "jarak_rph_km": 24.78,
+    "tetangga": [
+      "33.09.13",
+      "33.09.12",
+      "33.09.17",
+      "33.09.15"
+    ]
+  },
+  "33.09.20": {
+    "kecamatan": "Gladagsari",
+    "luas_km2": 62.73,
+    "jarak_pasar_hewan_km": 8.41,
+    "jarak_rph_km": 8.57,
+    "tetangga": [
+      "33.09.02",
+      "33.09.03",
+      "33.09.01"
+    ]
+  },
+  "33.09.21": {
+    "kecamatan": "Tamansari",
+    "luas_km2": 42.79,
+    "jarak_pasar_hewan_km": 9.04,
+    "jarak_rph_km": 9.73,
+    "tetangga": [
+      "33.09.04"
+    ]
+  },
+  "33.09.22": {
+    "kecamatan": "Wonosamodro",
+    "luas_km2": 60.72,
+    "jarak_pasar_hewan_km": 9.77,
+    "jarak_rph_km": 23.58,
+    "tetangga": [
+      "33.09.19",
+      "33.09.18"
+    ]
+  }
+}

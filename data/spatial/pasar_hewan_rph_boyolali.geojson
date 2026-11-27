@@ -1,0 +1,124 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "PH-01",
+        "nama": "Pasar Hewan Sunggingan (Jelok)",
+        "kategori": "Pasar Hewan",
+        "kecamatan": "Cepogo",
+        "keterangan": "Pasar sapi terbesar di Boyolali / sentra transaksi Jawa Tengah"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.5843,
+          -7.5317
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "PH-02",
+        "nama": "Pasar Hewan Simo",
+        "kategori": "Pasar Hewan",
+        "kecamatan": "Simo",
+        "keterangan": "Pasar hewan wilayah Boyolali bagian timur"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.669,
+          -7.4098
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "PH-03",
+        "nama": "Pasar Hewan Karanggede",
+        "kategori": "Pasar Hewan",
+        "kecamatan": "Karanggede",
+        "keterangan": "Pasar hewan wilayah Boyolali bagian utara"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.6492,
+          -7.3601
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "PH-04",
+        "nama": "Pasar Hewan Ampel",
+        "kategori": "Pasar Hewan",
+        "kecamatan": "Ampel",
+        "keterangan": "Pasar hewan sentra Ampel di jalur utama Solo-Semarang"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.5623,
+          -7.4721
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "RPH-01",
+        "nama": "RPH Ampel",
+        "kategori": "RPH",
+        "kecamatan": "Ampel",
+        "keterangan": "Rumah Potong Hewan sentra produksi daging sapi terbesar"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.5645,
+          -7.4705
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "RPH-02",
+        "nama": "RPH Singkil (Boyolali Kota)",
+        "kategori": "RPH",
+        "kecamatan": "Boyolali",
+        "keterangan": "RPH perkotaan Boyolali"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.596,
+          -7.538
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "RPH-03",
+        "nama": "RPH Mojosongo",
+        "kategori": "RPH",
+        "kecamatan": "Mojosongo",
+        "keterangan": "RPH wilayah Mojosongo jalur Boyolali-Klaten"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110.6285,
+          -7.5512
+        ]
+      }
+    }
+  ]
+}
