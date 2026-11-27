@@ -37,7 +37,7 @@
         <span class="status-dot"></span>
         <span id="header-db-status">Basis Data Terpadu: iSIKHNAS & BPS</span>
       </div>
-      <div class="header-tag">Wilayah Studi: 22 Kecamatan</div>
+      <div class="header-tag" id="header-region-tag">Wilayah Studi: 22 Kecamatan</div>
       <button type="button" class="btn-print" id="btn-print-report" title="Cetak Lembar Laporan dan Rekomendasi">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="6 9 6 2 18 2 18 9"></polyline>
@@ -53,6 +53,23 @@
   <div class="app-layout">
     <!-- Sidebar -->
     <aside class="gov-sidebar">
+      <!-- Authenticated Session / Role -->
+      <section class="session-card hidden" id="session-card" aria-label="Sesi pengguna">
+        <div class="session-avatar" id="session-avatar" aria-hidden="true">-</div>
+        <div class="session-info">
+          <span class="session-name" id="session-name">-</span>
+          <span class="session-role" id="session-role">-</span>
+          <span class="session-scope" id="session-scope">-</span>
+        </div>
+        <button type="button" class="session-logout" id="btn-logout" title="Keluar dari sesi" aria-label="Keluar dari sesi">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </button>
+      </section>
+
       <!-- KPI Overview Cards -->
       <section class="kpi-panel">
         <div class="kpi-card">
@@ -71,15 +88,35 @@
           <span class="kpi-sub">Cakupan Wilayah</span>
         </div>
         <div class="kpi-card kpi-danger-border">
-          <span class="kpi-label">Zona Merah</span>
+          <span class="kpi-label">Zona Sangat Tinggi</span>
           <span class="kpi-num" id="kpi-tinggi">-</span>
           <span class="kpi-sub">Kecamatan Prioritas</span>
         </div>
       </section>
 
+      <!-- Role-based Actions -->
+      <section class="role-actions hidden" id="role-actions" aria-label="Aksi sesuai peran">
+        <span class="field-label">Aksi Sesuai Peran</span>
+        <div class="role-actions-grid" id="role-actions-grid"></div>
+      </section>
+
+      <!-- Period Filter -->
+      <div class="period-section" id="period-section">
+        <div class="period-header">
+          <label for="periode-select" class="field-label">Periode Data</label>
+          <span class="period-status" id="periode-status">Terbaru</span>
+        </div>
+        <div class="select-wrapper">
+          <select id="periode-select" aria-describedby="periode-hint">
+            <option value="">Memuat periode&hellip;</option>
+          </select>
+        </div>
+        <p class="field-hint" id="periode-hint">Data ditampilkan untuk periode terbaru yang tersedia.</p>
+      </div>
+
       <!-- Search / Fast Selector -->
       <div class="search-section">
-        <label for="kecamatan-select" class="field-label">Navigasi Langsung Kecamatan</label>
+        <label for="kecamatan-select" class="field-label" id="kecamatan-select-label">Navigasi Langsung Kecamatan</label>
         <div class="select-wrapper">
           <select id="kecamatan-select">
             <option value="">-- Pilih Wilayah Kecamatan (22 Wilayah) --</option>
@@ -125,16 +162,29 @@
           <!-- Risk Score Bar -->
           <div class="score-card">
             <div class="score-card-header">
-              <span class="score-title">Indeks Risiko Epidemiologi PMK</span>
+              <span class="score-title">Skor Risiko Komposit PMK</span>
               <span class="score-badge"><strong id="detail-score">0.00</strong> / 1.00</span>
             </div>
             <div class="score-meter">
               <div class="score-meter-fill" id="score-bar"></div>
             </div>
             <div class="meter-labels">
-              <span>0.00 Rendah</span>
-              <span>0.40 Sedang</span>
-              <span>0.70+ Tinggi</span>
+              <span class="meter-label meter-label-rendah">
+                <strong>Rendah</strong>
+                <span class="meter-range" id="meter-range-rendah">0.00–0.25</span>
+              </span>
+              <span class="meter-label meter-label-sedang">
+                <strong>Sedang</strong>
+                <span class="meter-range" id="meter-range-sedang">0.25–0.50</span>
+              </span>
+              <span class="meter-label meter-label-tinggi">
+                <strong>Tinggi</strong>
+                <span class="meter-range" id="meter-range-tinggi">0.50–0.75</span>
+              </span>
+              <span class="meter-label meter-label-sangat-tinggi">
+                <strong>Sangat Tinggi</strong>
+                <span class="meter-range" id="meter-range-sangat-tinggi">0.75–1.00</span>
+              </span>
             </div>
           </div>
 
@@ -148,8 +198,12 @@
                   <td class="text-right"><strong id="detail-populasi">-</strong></td>
                 </tr>
                 <tr>
-                  <td>Akumulasi Kasus PMK</td>
+                  <td>Jumlah Terinfeksi (Periode)</td>
                   <td class="text-right"><strong id="detail-kasus" class="val-highlight">-</strong></td>
+                </tr>
+                <tr>
+                  <td>Status Konfirmasi Terakhir</td>
+                  <td class="text-right"><strong id="detail-status">-</strong></td>
                 </tr>
                 <tr>
                   <td>Cakupan Vaksinasi Lapangan</td>
@@ -168,7 +222,7 @@
           </div>
 
           <!-- Explainable Risk Drivers (XAI / SHAP) -->
-          <div class="xai-panel">
+          <div class="xai-panel" id="xai-panel">
             <div class="xai-header">
               <div class="xai-icon-shield">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -194,7 +248,7 @@
             <div class="dss-body" id="detail-dss">-</div>
           </div>
         </div>
-      </section>
+      </div>
 
       <!-- Tab Content 2: Priority Ranking Table (DSS 22 Kecamatan) -->
       <div class="tab-content hidden" id="tab-ranking">
@@ -236,40 +290,169 @@
 
       <!-- Formal Map Metadata Overlay -->
       <div class="map-meta-badge">
-        <span>Sistem Proyeksi Spasial WGS84 &bull; Wilayah Administrasi 22 Kecamatan</span>
+        <span id="map-meta-text">Sistem Proyeksi Spasial WGS84 &bull; Wilayah Administrasi 22 Kecamatan</span>
       </div>
 
       <!-- Formal Cartographic Legend -->
-      <div class="gov-carto-legend">
+      <div class="gov-carto-legend" aria-label="Legenda zona risiko PMK">
         <div class="legend-header">
-          <span class="legend-title">Klasifikasi Kerentanan Wilayah</span>
+          <span class="legend-title">Klasifikasi Zona Risiko PMK</span>
         </div>
         <div class="legend-rows">
           <div class="legend-row">
-            <span class="swatch swatch-tinggi"></span>
+            <span class="swatch swatch-sangat-tinggi" aria-hidden="true"></span>
             <div class="legend-desc">
-              <strong>Zona Merah (Risiko Tinggi &ge; 0.70)</strong>
-              <span>Prioritas 1: Karantina & Vaksinasi Darurat</span>
+              <strong>Zona Sangat Tinggi <span class="legend-range" id="legend-range-sangat-tinggi">(0.75–1.00)</span></strong>
+              <span>Prioritas 1: Karantina Lokal & Vaksinasi Darurat Ring 1</span>
             </div>
           </div>
           <div class="legend-row">
-            <span class="swatch swatch-sedang"></span>
+            <span class="swatch swatch-tinggi" aria-hidden="true"></span>
             <div class="legend-desc">
-              <strong>Zona Kuning (Risiko Sedang 0.40 - 0.69)</strong>
-              <span>Prioritas 2: Buffer Zone & Surveilans Aktif</span>
+              <strong>Zona Tinggi <span class="legend-range" id="legend-range-tinggi">(0.50–0.75)</span></strong>
+              <span>Prioritas 2: Vaksinasi Darurat & Pembatasan Lalu Lintas</span>
             </div>
           </div>
           <div class="legend-row">
-            <span class="swatch swatch-rendah"></span>
+            <span class="swatch swatch-sedang" aria-hidden="true"></span>
             <div class="legend-desc">
-              <strong>Zona Hijau (Risiko Rendah &lt; 0.40)</strong>
-              <span>Wilayah Bebas: Pengetatan Biosekuriti Mandiri</span>
+              <strong>Zona Sedang <span class="legend-range" id="legend-range-sedang">(0.25–0.50)</span></strong>
+              <span>Prioritas 3: Buffer Zone & Surveilans Aktif</span>
+            </div>
+          </div>
+          <div class="legend-row">
+            <span class="swatch swatch-rendah" aria-hidden="true"></span>
+            <div class="legend-desc">
+              <strong>Zona Rendah <span class="legend-range" id="legend-range-rendah">(0.00–0.25)</span></strong>
+              <span>Wilayah Terkendali: Pengetatan Biosekuriti Mandiri</span>
             </div>
           </div>
         </div>
+        <p class="legend-note">Pola arsir dan ketebalan batas membantu membedakan zona bagi pengguna dengan gangguan penglihatan warna.</p>
       </div>
     </main>
   </div>
+
+  <!-- Login / Demo Role Selection -->
+  <div class="login-overlay hidden" id="login-overlay" role="dialog" aria-modal="true" aria-labelledby="login-title" aria-describedby="login-desc">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="login-emblem" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M24 4L6 12V22C6 33.1 13.7 43.3 24 46C34.3 43.3 42 33.1 42 22V12L24 4Z" fill="#1b4332" stroke="#d4af37" stroke-width="2"/>
+            <path d="M24 10L12 16V22C12 30.5 17.1 38.3 24 40.5C30.9 38.3 36 30.5 36 22V16L24 10Z" fill="#2d6a4f"/>
+            <circle cx="24" cy="24" r="7" fill="#d4af37"/>
+            <path d="M24 19V29M19 24H29" stroke="#1b4332" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="login-brand-text">
+          <span class="login-eyebrow">PEMERINTAH KABUPATEN BOYOLALI</span>
+          <span class="login-eyebrow-sub">Dinas Peternakan dan Perikanan</span>
+        </div>
+      </div>
+
+      <h2 class="login-title" id="login-title">Masuk ke SDSS Risiko PMK</h2>
+      <p class="login-desc" id="login-desc">
+        Pilih peran Anda untuk mengakses dashboard. Prototipe Tahap 1 memakai akun demo;
+        sesi disimpan di peramban dan siap dihubungkan ke autentikasi terpusat.
+      </p>
+
+      <div class="login-role-grid" id="login-role-grid"></div>
+
+      <div class="login-status" id="login-status" role="status" aria-live="polite"></div>
+
+      <p class="login-footnote">
+        Peternak mendapat akses baca-saja pada ringkasan zona wilayah sendiri.
+        Data prototipe bersumber dari snapshot 22 kecamatan Kabupaten Boyolali.
+      </p>
+    </div>
+  </div>
+
+  <!-- Case Report Modal -->
+  <div class="case-overlay hidden" id="case-overlay" role="dialog" aria-modal="true" aria-labelledby="case-title">
+    <div class="case-card">
+      <div class="case-header">
+        <div>
+          <span class="case-eyebrow">Pelaporan Lapangan</span>
+          <h2 class="case-title" id="case-title">Input Laporan Kasus PMK</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-kasus" aria-label="Tutup formulir">&times;</button>
+      </div>
+
+      <p class="case-desc">
+        Catat kasus terverifikasi lapangan. Setelah backend memproses laporan,
+        agregat periode dan zonasi akan dihitung ulang.
+      </p>
+
+      <div class="case-scope-note" id="kasus-scope-note">Wilayah tugas: -</div>
+
+      <form id="kasus-form" class="case-form" novalidate>
+        <div class="form-row">
+          <label for="kasus-unit" class="field-label">Wilayah Kecamatan</label>
+          <div class="select-wrapper">
+            <select id="kasus-unit" required></select>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="kasus-tanggal" class="field-label">Tanggal Laporan</label>
+            <input type="date" id="kasus-tanggal" class="form-input" required>
+          </div>
+          <div class="form-row">
+            <label for="kasus-jumlah" class="field-label">Jumlah Terinfeksi</label>
+            <input type="number" id="kasus-jumlah" class="form-input" min="1" step="1" inputmode="numeric" placeholder="0" required>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="kasus-status" class="field-label">Status Konfirmasi</label>
+          <div class="select-wrapper">
+            <select id="kasus-status" required>
+              <option value="suspek">Suspek</option>
+              <option value="probable">Probable</option>
+              <option value="konfirmasi">Konfirmasi Laboratorium</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="case-message hidden" id="kasus-message" role="status" aria-live="polite"></div>
+
+        <div class="case-actions">
+          <button type="button" class="btn-secondary" id="btn-cancel-kasus">Batal</button>
+          <button type="button" class="btn-secondary hidden" id="btn-case-period">Buka Periode Laporan</button>
+          <button type="submit" class="btn-primary" id="btn-submit-kasus">Simpan Laporan</button>
+        </div>
+      </form>
+
+      <p class="case-footnote">
+        Mode prototipe: jika endpoint <code>/api/v1/kasus</code> belum aktif, laporan
+        disimpan di <code>localStorage</code> dengan payload yang sama dan dapat
+        disinkronkan setelah API tersedia.
+      </p>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- SVG hatch patterns for colorblind-friendly zone fills -->
+  <svg class="zone-pattern-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <pattern id="pattern-sedang" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="8" height="8" fill="#f1c40f"></rect>
+        <line x1="4" y1="0" x2="4" y2="8" stroke="#b7950b" stroke-width="2"></line>
+      </pattern>
+      <pattern id="pattern-tinggi" width="8" height="8" patternUnits="userSpaceOnUse">
+        <rect width="8" height="8" fill="#e67e22"></rect>
+        <path d="M0 0L8 8M8 0L0 8" stroke="#a04000" stroke-width="1.4"></path>
+      </pattern>
+      <pattern id="pattern-sangat-tinggi" width="6" height="6" patternUnits="userSpaceOnUse">
+        <rect width="6" height="6" fill="#e74c3c"></rect>
+        <circle cx="3" cy="3" r="1.15" fill="#7b241c"></circle>
+      </pattern>
+    </defs>
+  </svg>
 
   <!-- Leaflet JS -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
