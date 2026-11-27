@@ -1,8 +1,15 @@
 import json
 from pathlib import Path
+from typing import TypedDict, List, Dict, Any, Optional
 import joblib
 import numpy as np
 import pandas as pd
+
+class ContributionItem(TypedDict):
+    feature: str
+    label: str
+    value: float
+    shap_value: float
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 MODEL_DIR = BASE_DIR / "models"
@@ -72,32 +79,38 @@ def predict_and_explain(feature_dict):
         level = "Rendah"
 
     # 2. Hitung SHAP Values jika explainer tersedia
-    contributions = []
+    contributions: List[ContributionItem] = []
     xai_summary = "Prediksi model Random Forest."
     if explainer is not None:
         try:
             shap_vals = explainer.shap_values(df_input)[0]  # Array kontribusi tiap fitur
             for col, val, shap_val in zip(FEATURE_COLS, df_input.iloc[0], shap_vals):
                 contributions.append({
-                    "feature": col,
-                    "label": FEATURE_LABELS.get(col, col),
+                    "feature": str(col),
+                    "label": str(FEATURE_LABELS.get(col, col)),
                     "value": float(val),
                     "shap_value": float(shap_val)
                 })
 
-            contributions.sort(key=lambda x: abs(x["shap_value"]), reverse=True)
+            contributions.sort(key=lambda x: abs(float(x["shap_value"])), reverse=True)
             if len(contributions) >= 2:
                 top = contributions[0]
                 second = contributions[1]
-                if top["shap_value"] > 0:
-                    xai_summary = f"Risiko didorong naik terutama oleh {top['label'].lower()} ({top['value']:g}) "
-                else:
-                    xai_summary = f"Risiko berhasil ditekan oleh {top['label'].lower()} ({top['value']:g}) "
+                top_shap = float(top["shap_value"])
+                top_label = str(top["label"])
+                top_val = float(top["value"])
+                second_shap = float(second["shap_value"])
+                second_label = str(second["label"])
 
-                if second["shap_value"] > 0:
-                    xai_summary += f"serta {second['label'].lower()} yang tinggi."
+                if top_shap > 0:
+                    xai_summary = f"Risiko didorong naik terutama oleh {top_label.lower()} ({top_val:g}) "
                 else:
-                    xai_summary += f"didukung oleh {second['label'].lower()} yang baik."
+                    xai_summary = f"Risiko berhasil ditekan oleh {top_label.lower()} ({top_val:g}) "
+
+                if second_shap > 0:
+                    xai_summary += f"serta {second_label.lower()} yang tinggi."
+                else:
+                    xai_summary += f"didukung oleh {second_label.lower()} yang baik."
         except Exception:
             pass
 

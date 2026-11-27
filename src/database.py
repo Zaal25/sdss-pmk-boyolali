@@ -1,143 +1,485 @@
-import csv
+"""
+Modul Database Spasial PostGIS SDSS PMK Boyolali
+Struktur 12 Entitas Relasional & Spasial (Lampiran B Tabel 22 Dokumen Cetak Biru)
+
+Entitas yang Dikelola:
+1. peran (RBAC 5 Role)
+2. pengguna (Aktor sistem terintegrasi)
+3. log_audit (Jejak audit keamanan & transaksi)
+4. wilayah (Poligon spasial geom 22 Kecamatan Boyolali, SRID 4326)
+5. grid (Unit pemodelan spasial grid 500m)
+6. kasus (Catatan kejadian kasus PMK per periode & tanggal)
+7. populasi (Populasi sapi perah, sapi potong, total ternak)
+8. vaksinasi (Jumlah tervaksin, jenis vaksin, cakupan %)
+9. iklim (Suhu, kelembapan, curah hujan agregat bulanan)
+10. fitur_spasial (Matriks fitur: jarak pasar hewan, RPH, neighbour lag)
+11. model (Model registry untuk reproduksibilitas AI)
+12. prediksi (Keluaran probabilitas AI & penjelasan SHAP)
+13. zona (Klasifikasi 4 kelas zona risiko komposit MCDM-AI)
+14. rekomendasi (Kartu butir rekomendasi intervensi SOP dinas)
+"""
+
+import json
+import os
 from pathlib import Path
-import pymysql
-from pymysql.cursors import DictCursor
+from typing import Any, Dict, Optional
+import pandas as pd
+import psycopg2
+from psycopg2.extras import RealDictCursor
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-CSV_FILE = BASE_DIR / "data" / "raw" / "data_pmk_boyolali_template.csv"
+SPATIAL_GEOJSON = BASE_DIR / "data" / "spatial" / "Kabupaten Boyolali-KECAMATAN.geojson"
+MULTI_PERIOD_CSV = BASE_DIR / "data" / "processed" / "data_pmk_boyolali_multi_periode.csv"
+TEMPLATE_CSV = BASE_DIR / "data" / "raw" / "data_pmk_boyolali_template.csv"
 
-# Konfigurasi Koneksi MySQL (Laragon Default)
+# Muat environment
+env_file = BASE_DIR / ".env"
+if env_file.exists():
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(env_file)
+    except ImportError:
+        pass
+
 DB_CONFIG = {
-    "host": "127.0.0.1",
-    "port": 3306,
-    "user": "root",
-    "password": "",
-    "charset": "utf8mb4",
-    "cursorclass": DictCursor
+    "host": os.getenv("DB_HOST", "127.0.0.1"),
+    "port": int(os.getenv("DB_PORT", 5432)),
+    "dbname": os.getenv("DB_NAME", "sdss_pmk_boyolali"),
+    "user": os.getenv("DB_USER", "postgres"),
+    "password": os.getenv("DB_PASSWORD", "postgres")
 }
 
-DB_NAME = "sdss_pmk_boyolali"
 
-
-def get_connection(with_db=True):
-    """Mendapatkan objek koneksi ke MySQL."""
-    database = DB_NAME if with_db else None
-    return pymysql.connect(
+def get_connection(with_db: bool = True):
+    """Mendapatkan objek koneksi ke PostgreSQL."""
+    dbname = DB_CONFIG["dbname"] if with_db else "postgres"
+    return psycopg2.connect(
         host=DB_CONFIG["host"],
         port=DB_CONFIG["port"],
         user=DB_CONFIG["user"],
         password=DB_CONFIG["password"],
-        charset=DB_CONFIG["charset"],
-        cursorclass=DictCursor,
-        database=database
+        dbname=dbname,
+        connect_timeout=5
     )
 
 
 def init_database():
-    """Membuat database dan skema tabel relasional di MySQL Laragon."""
-    # 1. Buat Database jika belum ada
+    """
+    Membuat database, mengaktifkan ekstensi PostGIS, dan
+    menyusun skema 12 entitas tabel relasional-spasial cetak biru.
+    """
+    print("\n[DB INIT] 1. Memeriksa ketersediaan database PostgreSQL...")
     conn_server = get_connection(with_db=False)
+    conn_server.autocommit = True
     with conn_server.cursor() as cur:
-        cur.execute(f"CREATE DATABASE IF NOT EXISTS `{DB_NAME}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
+        cur.execute("SELECT 1 FROM pg_database WHERE datname = %s;", (DB_CONFIG["dbname"],))
+        if not cur.fetchone():
+            cur.execute(f'CREATE DATABASE "{DB_CONFIG["dbname"]}" WITH ENCODING \'UTF8\';')
+            print(f"  -> Database '{DB_CONFIG['dbname']}' berhasil dibuat.")
     conn_server.close()
 
-    # 2. Buat Tabel-tabel Relasional
+    print("[DB INIT] 2. Mengaktifkan ekstensi PostGIS...")
     conn = get_connection(with_db=True)
+    conn.autocommit = True
     with conn.cursor() as cur:
-        # Tabel Master: Kecamatan
+        cur.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
+        cur.execute("SELECT PostGIS_Version();")
+        row = cur.fetchone()
+        ver = row[0] if row else "unknown"
+        print(f"  -> PostGIS aktif: versi {ver}")
+
+    print("[DB INIT] 3. Membuat struktur 12 entitas tabel Cetak Biru (Lampiran B)...")
+    with conn.cursor() as cur:
+        # 1. Tabel Peran (RBAC 5 Role)
         cur.execute("""
-            CREATE TABLE IF NOT EXISTS `kecamatan` (
-                `kode_kec` VARCHAR(10) NOT NULL PRIMARY KEY,
-                `nama_kecamatan` VARCHAR(50) NOT NULL,
-                `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            ) ENGINE=InnoDB;
+            CREATE TABLE IF NOT EXISTS peran (
+                id SERIAL PRIMARY KEY,
+                nama_peran VARCHAR(50) UNIQUE NOT NULL,
+                deskripsi TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
         """)
 
-        # Tabel Transaksional: Indikator & Hasil Analisis Risiko PMK
+        # 2. Tabel Pengguna
         cur.execute("""
-            CREATE TABLE IF NOT EXISTS `indikator_pmk` (
-                `id` INT AUTO_INCREMENT PRIMARY KEY,
-                `kode_kec` VARCHAR(10) NOT NULL,
-                `populasi_sapi` INT NOT NULL,
-                `kasus_pmk` INT NOT NULL,
-                `cakupan_vaksin_pct` INT NOT NULL,
-                `curah_hujan_mm` INT NOT NULL,
-                `kepadatan_ternak_km2` INT NOT NULL,
-                `risk_score` DECIMAL(4, 2) NOT NULL,
-                `risk_level` ENUM('Rendah', 'Sedang', 'Tinggi') NOT NULL,
-                `faktor_penjelas_xai` TEXT NOT NULL,
-                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                CONSTRAINT `fk_pmk_kecamatan` FOREIGN KEY (`kode_kec`) 
-                    REFERENCES `kecamatan` (`kode_kec`) ON DELETE CASCADE
-            ) ENGINE=InnoDB;
+            CREATE TABLE IF NOT EXISTS pengguna (
+                id SERIAL PRIMARY KEY,
+                username VARCHAR(50) UNIQUE NOT NULL,
+                password_hash VARCHAR(255) NOT NULL,
+                peran_id INT REFERENCES peran(id) ON DELETE RESTRICT,
+                nama_lengkap VARCHAR(100),
+                email VARCHAR(100),
+                unit_id VARCHAR(20),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
         """)
-        conn.commit()
 
-        # 3. Seed / Migrasi data dari CSV jika tabel masih kosong
-        cur.execute("SELECT COUNT(*) AS total FROM `kecamatan`;")
-        res = cur.fetchone()
-        total_kecamatan = res["total"] if isinstance(res, dict) and "total" in res else 0
-        if total_kecamatan == 0 and CSV_FILE.exists():
-            print("[INIT] Melakukan seeding data awal 22 kecamatan dari CSV ke MySQL...")
-            with open(CSV_FILE, mode="r", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    # Insert Master Kecamatan
-                    cur.execute(
-                        "INSERT INTO `kecamatan` (`kode_kec`, `nama_kecamatan`) VALUES (%s, %s);",
-                        (row["kode_kec"].strip(), row["kecamatan"].strip())
-                    )
-                    # Insert Indikator PMK
+        # 3. Tabel Log Audit
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS log_audit (
+                id SERIAL PRIMARY KEY,
+                pengguna_id INT REFERENCES pengguna(id) ON DELETE SET NULL,
+                aksi VARCHAR(100) NOT NULL,
+                rincian JSONB,
+                ip_address VARCHAR(45),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 4. Tabel Wilayah (Master Geometri 22 Kecamatan Boyolali, SRID 4326)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS wilayah (
+                unit_id VARCHAR(20) PRIMARY KEY,
+                nama VARCHAR(100) NOT NULL,
+                jenis_unit VARCHAR(20) DEFAULT 'kecamatan',
+                luas_km2 NUMERIC(10, 2),
+                geom GEOMETRY(MultiPolygon, 4326),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_wilayah_geom ON wilayah USING GIST (geom);
+        """)
+
+        # 5. Tabel Grid (Unit pemodelan halus 500m)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS grid (
+                grid_id VARCHAR(30) PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                geom GEOMETRY(Polygon, 4326),
+                luas_m2 NUMERIC(10, 2),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_grid_geom ON grid USING GIST (geom);
+        """)
+
+        # 6. Tabel Kasus PMK
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS kasus (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                tanggal DATE NOT NULL,
+                jumlah_terinfeksi INT DEFAULT 0,
+                status_konfirmasi VARCHAR(20) CHECK (status_konfirmasi IN ('suspek', 'probable', 'konfirmasi')) DEFAULT 'suspek',
+                dicatat_oleh VARCHAR(50),
+                catatan TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_kasus_unit_tgl ON kasus(unit_id, tanggal);
+        """)
+
+        # 7. Tabel Populasi Sapi
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS populasi (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                sapi_perah INT DEFAULT 0,
+                sapi_potong INT DEFAULT 0,
+                total_sapi INT GENERATED ALWAYS AS (sapi_perah + sapi_potong) STORED,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, periode)
+            );
+        """)
+
+        # 8. Tabel Vaksinasi
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS vaksinasi (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                jumlah_tervaksin INT DEFAULT 0,
+                jenis_vaksin VARCHAR(50) DEFAULT 'Aftopor',
+                cakupan_vaksin_pct NUMERIC(5, 2) DEFAULT 0.0,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, periode)
+            );
+        """)
+
+        # 9. Tabel Iklim
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS iklim (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                suhu NUMERIC(5, 2),
+                kelembapan NUMERIC(5, 2),
+                curah_hujan NUMERIC(6, 2),
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, periode)
+            );
+        """)
+
+        # 10. Tabel Fitur Spasial (Matriks fitur untuk Model AI)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS fitur_spasial (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                fitur VARCHAR(50) NOT NULL,
+                nilai NUMERIC(12, 4) NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, periode, fitur)
+            );
+            CREATE INDEX IF NOT EXISTS idx_fitur_spasial_lookup ON fitur_spasial(unit_id, periode);
+        """)
+
+        # 11. Tabel Model Registry (Penyimpanan Model AI)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS model (
+                model_id SERIAL PRIMARY KEY,
+                versi VARCHAR(50) UNIQUE NOT NULL,
+                algoritma VARCHAR(50) NOT NULL,
+                hiperparameter JSONB,
+                metrik JSONB,
+                file_path VARCHAR(255),
+                is_active BOOLEAN DEFAULT FALSE,
+                tanggal TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 12. Tabel Prediksi AI
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS prediksi (
+                prediksi_id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                model_id INT REFERENCES model(model_id) ON DELETE SET NULL,
+                probabilitas NUMERIC(5, 4),
+                kelas VARCHAR(20),
+                shap_values JSONB,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, periode, model_id)
+            );
+        """)
+
+        # 13. Tabel Zona (Keluaran Mesin Keputusan SDSS 4 Kelas)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS zona (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                skor_komposit NUMERIC(4, 3) NOT NULL,
+                kelas_zona VARCHAR(20) CHECK (kelas_zona IN ('Rendah', 'Sedang', 'Tinggi', 'Sangat Tinggi')) NOT NULL,
+                ambang JSONB,
+                aturan_override TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, periode)
+            );
+            CREATE INDEX IF NOT EXISTS idx_zona_periode ON zona(periode);
+        """)
+
+        # 14. Tabel Rekomendasi
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS rekomendasi (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                periode VARCHAR(7) NOT NULL,
+                butir TEXT NOT NULL,
+                prioritas INT DEFAULT 1,
+                dasar_aturan TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        print("  -> Struktur 12 entitas tabel berhasil diverifikasi!")
+
+    conn.close()
+
+    # Seed data
+    seed_database_all()
+
+
+def seed_database_all():
+    """Melakukan seeding master peran, pengguna, poligon wilayah 22 kecamatan, dan data multi-periode."""
+    conn = get_connection(with_db=True)
+    conn.autocommit = True
+    with conn.cursor() as cur:
+        # A. Seed Peran RBAC
+        cur.execute("SELECT COUNT(*) FROM peran;")
+        row_peran = cur.fetchone()
+        if row_peran and row_peran[0] == 0:
+            print("[SEED] Mengisi master peran (RBAC 5 role)...")
+            roles = [
+                ("kepala_dinas", "Menetapkan kebijakan intervensi dan validasi zona"),
+                ("admin", "Pengelolaan data, pengguna, dan konfigurasi kriteria"),
+                ("petugas_puskeswan", "Pelaporan kasus lapangan dan tindak lanjut intervensi"),
+                ("analis_data", "Pelatihan model AI, evaluasi metrik, dan ekspor data"),
+                ("peternak", "Melihat ringkasan status risiko wilayah mandiri (read-only)")
+            ]
+            for r, d in roles:
+                cur.execute("INSERT INTO peran (nama_peran, deskripsi) VALUES (%s, %s);", (r, d))
+
+        # B. Seed Pengguna Default
+        cur.execute("SELECT COUNT(*) FROM pengguna;")
+        row_user = cur.fetchone()
+        if row_user and row_user[0] == 0:
+            print("[SEED] Mengisi pengguna default...")
+            users = [
+                ("kadis_pmk", "pbkdf2:sha256:default", 1, "Dr. Ir. Kepala Dinas", "kadis@boyolali.go.id", None),
+                ("admin_sdss", "pbkdf2:sha256:default", 2, "Administrator SDSS", "admin@boyolali.go.id", None),
+                ("petugas_selo", "pbkdf2:sha256:default", 3, "Budi Lapangan Selo", "puskeswan.selo@boyolali.go.id", "33.09.01"),
+                ("petugas_ampel", "pbkdf2:sha256:default", 3, "Siti Lapangan Ampel", "puskeswan.ampel@boyolali.go.id", "33.09.02"),
+                ("analis_ai", "pbkdf2:sha256:default", 4, "Analis Data Veteriner", "analis@boyolali.go.id", None),
+                ("peternak_contoh", "pbkdf2:sha256:default", 5, "Kelompok Peternak Boyolali", "peternak@boyolali.org", "33.09.01")
+            ]
+            for u in users:
+                cur.execute("""
+                    INSERT INTO pengguna (username, password_hash, peran_id, nama_lengkap, email, unit_id)
+                    VALUES (%s, %s, %s, %s, %s, %s);
+                """, u)
+
+        # C. Seed Poligon Spasial 22 Kecamatan ke Tabel 'wilayah'
+        cur.execute("SELECT COUNT(*) FROM wilayah;")
+        row_wilayah = cur.fetchone()
+        if row_wilayah and row_wilayah[0] == 0 and SPATIAL_GEOJSON.exists():
+            print("[SEED] Memuat poligon spasial 22 kecamatan dari GeoJSON ke PostGIS...")
+            with open(SPATIAL_GEOJSON, "r", encoding="utf-8") as f:
+                gj = json.load(f)
+
+            for feat in gj.get("features", []):
+                props = feat.get("properties", {})
+                kode = props.get("kode_kec", "").strip()
+                nama = props.get("kecamatan", "").strip()
+                geom_json = json.dumps(feat.get("geometry", {}))
+
+                cur.execute("""
+                    INSERT INTO wilayah (unit_id, nama, jenis_unit, geom)
+                    VALUES (%s, %s, 'kecamatan', ST_Multi(ST_Force2D(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326))))
+                    ON CONFLICT (unit_id) DO NOTHING;
+                """, (kode, nama, geom_json))
+
+                # Update luas_km2 otomatis dari ST_Area (geography)
+                cur.execute("""
+                    UPDATE wilayah 
+                    SET luas_km2 = ROUND((ST_Area(geom::geography) / 1000000.0)::numeric, 2)
+                    WHERE unit_id = %s;
+                """, (kode,))
+            print(f"  -> 22 poligon kecamatan PostGIS berhasil disimpan!")
+
+        # D. Seed Data Multi-Periode jika tabel populasi kosong
+        cur.execute("SELECT COUNT(*) FROM populasi;")
+        row_populasi = cur.fetchone()
+        if row_populasi and row_populasi[0] == 0:
+            target_csv = MULTI_PERIOD_CSV if MULTI_PERIOD_CSV.exists() else TEMPLATE_CSV
+            print(f"[SEED] Memuat data indikator multi-periode dari {target_csv.name}...")
+            df_data = pd.read_csv(target_csv)
+
+            for _, row in df_data.iterrows():
+                p = str(row.get("periode", "2026-11")).strip()
+                uid = str(row.get("unit_id", row.get("kode_kec", ""))).strip()
+                sapi_p = int(row.get("sapi_perah", int(row.get("populasi_sapi", 0)) * 0.3))
+                sapi_b = int(row.get("sapi_potong", int(row.get("populasi_sapi", 0)) * 0.7))
+                kasus = int(row.get("jumlah_terinfeksi", row.get("kasus_pmk", 0)))
+                status_k = str(row.get("status_konfirmasi", "suspek" if kasus == 0 else "konfirmasi")).lower()
+                vaksin_pct = float(row.get("cakupan_vaksin_pct", 50))
+                jml_vaksin = int((sapi_p + sapi_b) * (vaksin_pct / 100.0))
+                suhu = float(row.get("suhu_c", 26.5))
+                kelembapan = float(row.get("kelembapan_pct", 75.0))
+                curah_hujan = float(row.get("curah_hujan_mm", 150))
+                skor = float(row.get("skor_komposit", row.get("risk_score", 0.5)))
+                kelas_z = str(row.get("kelas_zona", row.get("risk_level", "Sedang"))).strip()
+                tgl = str(row.get("tanggal_lapor", f"{p}-28"))
+
+                # 1. Populasi
+                cur.execute("""
+                    INSERT INTO populasi (unit_id, periode, sapi_perah, sapi_potong)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (unit_id, periode) DO NOTHING;
+                """, (uid, p, sapi_p, sapi_b))
+
+                # 2. Vaksinasi
+                cur.execute("""
+                    INSERT INTO vaksinasi (unit_id, periode, jumlah_tervaksin, cakupan_vaksin_pct)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (unit_id, periode) DO NOTHING;
+                """, (uid, p, jml_vaksin, vaksin_pct))
+
+                # 3. Iklim
+                cur.execute("""
+                    INSERT INTO iklim (unit_id, periode, suhu, kelembapan, curah_hujan)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (unit_id, periode) DO NOTHING;
+                """, (uid, p, suhu, kelembapan, curah_hujan))
+
+                # 4. Kasus
+                cur.execute("""
+                    INSERT INTO kasus (unit_id, tanggal, jumlah_terinfeksi, status_konfirmasi, dicatat_oleh)
+                    VALUES (%s, %s, %s, %s, 'system_seeder');
+                """, (uid, tgl, kasus, status_k))
+
+                # 5. Zona
+                cur.execute("""
+                    INSERT INTO zona (unit_id, periode, skor_komposit, kelas_zona)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (unit_id, periode) DO NOTHING;
+                """, (uid, p, skor, kelas_z))
+
+                # 6. Fitur Spasial
+                fiturs = [
+                    ("jarak_pasar_hewan_km", float(row.get("jarak_pasar_hewan_km", 10.0))),
+                    ("jarak_rph_km", float(row.get("jarak_rph_km", 12.0))),
+                    ("kepadatan_ternak_km2", float(row.get("kepadatan_ternak_km2", 200))),
+                    ("neighbour_lag_kasus", float(row.get("neighbour_lag_kasus", 5.0)))
+                ]
+                for f_name, f_val in fiturs:
                     cur.execute("""
-                        INSERT INTO `indikator_pmk` 
-                        (`kode_kec`, `populasi_sapi`, `kasus_pmk`, `cakupan_vaksin_pct`, `curah_hujan_mm`, 
-                         `kepadatan_ternak_km2`, `risk_score`, `risk_level`, `faktor_penjelas_xai`)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s);
-                    """, (
-                        row["kode_kec"].strip(),
-                        int(row["populasi_sapi"]),
-                        int(row["kasus_pmk"]),
-                        int(row["cakupan_vaksin_pct"]),
-                        int(row["curah_hujan_mm"]),
-                        int(row["kepadatan_ternak_km2"]),
-                        float(row["risk_score"]),
-                        row["risk_level"].strip(),
-                        row["faktor_penjelas_xai"].strip()
-                    ))
-            conn.commit()
-            print("[SUCCESS] Seeding 22 kecamatan berhasil masuk ke MySQL!")
+                        INSERT INTO fitur_spasial (unit_id, periode, fitur, nilai)
+                        VALUES (%s, %s, %s, %s)
+                        ON CONFLICT (unit_id, periode, fitur) DO NOTHING;
+                    """, (uid, p, f_name, f_val))
+
+            print(f"  -> Seeding indikator multi-periode ke database selesai!")
 
     conn.close()
 
 
-from typing import Any, Dict, Optional
-
-
-def fetch_pmk_records() -> Optional[Dict[str, Dict[str, Any]]]:
-    """Mengambil seluruh data gabungan kecamatan dan indikator PMK dari MySQL."""
+def fetch_pmk_records(periode: str = "2026-11") -> Optional[Dict[str, Dict[str, Any]]]:
+    """
+    Mengambil seluruh data gabungan kecamatan dan indikator PMK dari PostgreSQL PostGIS.
+    Kompatibel dengan pemanggilan dari src/app.py.
+    """
     try:
         conn = get_connection(with_db=True)
-        with conn.cursor() as cur:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            # Query agregasi multi-tabel 12 entitas untuk periode tertentu
             query = """
                 SELECT 
-                    k.kode_kec,
-                    k.nama_kecamatan AS kecamatan,
-                    p.populasi_sapi,
-                    p.kasus_pmk,
-                    p.cakupan_vaksin_pct,
-                    p.curah_hujan_mm,
-                    p.kepadatan_ternak_km2,
-                    p.risk_score,
-                    p.risk_level,
-                    p.faktor_penjelas_xai,
-                    p.updated_at
-                FROM `kecamatan` k
-                JOIN `indikator_pmk` p ON k.kode_kec = p.kode_kec;
+                    w.unit_id AS kode_kec,
+                    w.nama AS kecamatan,
+                    COALESCE(p.total_sapi, 0) AS populasi_sapi,
+                    COALESCE(k.jumlah_terinfeksi, 0) AS kasus_pmk,
+                    COALESCE(v.cakupan_vaksin_pct, 0) AS cakupan_vaksin_pct,
+                    COALESCE(i.curah_hujan, 0) AS curah_hujan_mm,
+                    COALESCE(fs.nilai, 0)::int AS kepadatan_ternak_km2,
+                    COALESCE(z.skor_komposit, 0.0) AS risk_score,
+                    COALESCE(z.kelas_zona, 'Rendah') AS risk_level,
+                    CONCAT('Zona risiko ', COALESCE(z.kelas_zona, 'Rendah'), 
+                           ' dengan kasus: ', COALESCE(k.jumlah_terinfeksi, 0), 
+                           ' ekor, cakupan vaksin: ', COALESCE(v.cakupan_vaksin_pct, 0), '%%') AS faktor_penjelas_xai
+                FROM wilayah w
+                LEFT JOIN populasi p ON w.unit_id = p.unit_id AND p.periode = %s
+                LEFT JOIN vaksinasi v ON w.unit_id = v.unit_id AND v.periode = %s
+                LEFT JOIN iklim i ON w.unit_id = i.unit_id AND i.periode = %s
+                LEFT JOIN zona z ON w.unit_id = z.unit_id AND z.periode = %s
+                LEFT JOIN (
+                    SELECT unit_id,
+                           SUM(jumlah_terinfeksi) AS jumlah_terinfeksi,
+                           CASE
+                               WHEN BOOL_OR(status_konfirmasi = 'konfirmasi') THEN 'konfirmasi'
+                               WHEN BOOL_OR(status_konfirmasi = 'probable') THEN 'probable'
+                               ELSE 'suspek'
+                           END AS status_konfirmasi
+                    FROM kasus
+                    WHERE TO_CHAR(tanggal, 'YYYY-MM') = %s
+                    GROUP BY unit_id
+                ) k ON w.unit_id = k.unit_id
+                LEFT JOIN fitur_spasial fs ON w.unit_id = fs.unit_id AND fs.periode = %s AND fs.fitur = 'kepadatan_ternak_km2';
             """
-            cur.execute(query)
+            cur.execute(query, (periode, periode, periode, periode, periode, periode))
             rows = cur.fetchall()
         conn.close()
-        # Buat dictionary lookup berdasarkan kode dan nama
+
+        if not rows:
+            return None
+
         data: Dict[str, Dict[str, Any]] = {}
         for r in rows:
             record = dict(r)
@@ -146,7 +488,114 @@ def fetch_pmk_records() -> Optional[Dict[str, Dict[str, Any]]]:
             data[str(record["kecamatan"]).strip().lower()] = record
         return data
     except Exception as e:
-        print(f"[WARNING] Gagal membaca data dari MySQL ({e}), menggunakan fallback CSV...")
+        print(f"[WARNING] Gagal membaca data dari PostgreSQL ({e}), menggunakan fallback lokal...")
+        return None
+
+
+def fetch_zonasi_geojson_postgis(periode: str = "2026-11") -> Optional[Dict[str, Any]]:
+    """
+    Mengambil data zonasi langsung dari PostGIS dalam format GeoJSON FeatureCollection
+    menggunakan fungsi ST_AsGeoJSON(w.geom).
+    """
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            query = """
+                SELECT 
+                    w.unit_id,
+                    w.nama,
+                    w.jenis_unit,
+                    w.luas_km2,
+                    COALESCE(p.total_sapi, 0) AS populasi_sapi,
+                    COALESCE(p.sapi_perah, 0) AS sapi_perah,
+                    COALESCE(p.sapi_potong, 0) AS sapi_potong,
+                    COALESCE(k.jumlah_terinfeksi, 0) AS jumlah_terinfeksi,
+                    COALESCE(k.status_konfirmasi, 'suspek') AS status_konfirmasi,
+                    COALESCE(v.cakupan_vaksin_pct, 0) AS cakupan_vaksin_pct,
+                    COALESCE(i.suhu, 26.5) AS suhu,
+                    COALESCE(i.kelembapan, 75.0) AS kelembapan,
+                    COALESCE(i.curah_hujan, 150) AS curah_hujan_mm,
+                    COALESCE(z.skor_komposit, 0.0) AS skor_komposit,
+                    COALESCE(z.kelas_zona, 'Rendah') AS kelas_zona,
+                    ST_AsGeoJSON(w.geom) AS geometry_json
+                FROM wilayah w
+                LEFT JOIN populasi p ON w.unit_id = p.unit_id AND p.periode = %s
+                LEFT JOIN vaksinasi v ON w.unit_id = v.unit_id AND v.periode = %s
+                LEFT JOIN iklim i ON w.unit_id = i.unit_id AND i.periode = %s
+                LEFT JOIN zona z ON w.unit_id = z.unit_id AND z.periode = %s
+                LEFT JOIN (
+                    SELECT unit_id,
+                           SUM(jumlah_terinfeksi) AS jumlah_terinfeksi,
+                           -- Prioritas status, bukan MAX() leksikografis
+                           -- ('suspek' > 'probable' > 'konfirmasi' secara alfabet)
+                           CASE
+                               WHEN BOOL_OR(status_konfirmasi = 'konfirmasi') THEN 'konfirmasi'
+                               WHEN BOOL_OR(status_konfirmasi = 'probable') THEN 'probable'
+                               ELSE 'suspek'
+                           END AS status_konfirmasi
+                    FROM kasus
+                    WHERE TO_CHAR(tanggal, 'YYYY-MM') = %s
+                    GROUP BY unit_id
+                ) k ON w.unit_id = k.unit_id;
+            """
+            cur.execute(query, (periode, periode, periode, periode, periode))
+            rows = cur.fetchall()
+        conn.close()
+
+        if not rows:
+            return None
+
+        features = []
+        for r in rows:
+            geom = json.loads(r["geometry_json"])
+            props = {
+                "unit_id": r["unit_id"],
+                "nama": r["nama"],
+                "jenis_unit": r["jenis_unit"],
+                "periode": periode,
+                "kelas_zona": r["kelas_zona"],
+                "skor_komposit": float(r["skor_komposit"]),
+                "populasi_sapi": int(r["populasi_sapi"]),
+                "jumlah_terinfeksi": int(r["jumlah_terinfeksi"]),
+                "cakupan_vaksin_pct": float(r["cakupan_vaksin_pct"]),
+                "status_konfirmasi": r["status_konfirmasi"],
+                "curah_hujan_mm": float(r["curah_hujan_mm"]),
+                "suhu_c": float(r["suhu"]),
+                "kelembapan_pct": float(r["kelembapan"]),
+                "luas_km2": float(r["luas_km2"]) if r["luas_km2"] else 0.0,
+                # Alias kompatibilitas
+                "kode_kec": r["unit_id"],
+                "kecamatan": r["nama"],
+                "risk_level": r["kelas_zona"],
+                "risk_score": float(r["skor_komposit"]),
+                "kasus_pmk": int(r["jumlah_terinfeksi"])
+            }
+            features.append({
+                "type": "Feature",
+                "properties": props,
+                "geometry": geom
+            })
+
+        return {
+            "type": "FeatureCollection",
+            "metadata": {
+                "periode": periode,
+                "total_unit": len(features),
+                "jenis_unit": "kecamatan",
+                "ambang_kelas": {
+                    "Rendah": [0.00, 0.25],
+                    "Sedang": [0.25, 0.50],
+                    "Tinggi": [0.50, 0.75],
+                    "Sangat Tinggi": [0.75, 1.00]
+                },
+                "versi_model": "v1.0.0-rf-shap",
+                "metode_zonasi": "PostGIS Query + Jenks Natural Breaks + Aturan Pakar",
+                "data_source": "PostgreSQL 16 + PostGIS 3.6 (sdss_pmk_boyolali)"
+            },
+            "features": features
+        }
+    except Exception as e:
+        print(f"[WARNING] Gagal mengambil GeoJSON dari PostGIS ({e})")
         return None
 
 
