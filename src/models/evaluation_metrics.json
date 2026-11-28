@@ -1,19 +1,334 @@
 {
-  "r2_score": 0.9921,
-  "mae": 0.0126,
-  "rmse": 0.017,
-  "feature_importance": {
-    "kasus_pmk": 0.4017,
-    "kepadatan_ternak_km2": 0.168,
-    "cakupan_vaksin_pct": 0.1565,
-    "curah_hujan_mm": 0.1384,
-    "populasi_sapi": 0.1354
-  },
+  "versi": "v2.0.0",
+  "tanggal": "2026-11-28T14:57:46",
+  "task": "klasifikasi 4 kelas zona risiko PMK",
+  "data_source": "simulasi: scripts/build_multi_period_data.py (seed=42)",
+  "real_data": false,
+  "dataset_path": "D:\\TA\\PMK\\sdss-pmk-boyolali\\data\\processed\\data_pmk_boyolali_multi_periode.csv",
+  "catatan": "Metrik adalah uji pipeline pada DATA SIMULASI, bukan klaim performa dunia nyata. Ganti --data dengan dataset asli untuk evaluasi sebenarnya.",
   "features": [
     "populasi_sapi",
     "kasus_pmk",
     "cakupan_vaksin_pct",
+    "suhu_c",
+    "kelembapan_pct",
     "curah_hujan_mm",
-    "kepadatan_ternak_km2"
-  ]
+    "kepadatan_ternak_km2",
+    "jarak_pasar_hewan_km",
+    "jarak_rph_km",
+    "neighbour_lag_kasus"
+  ],
+  "feature_labels": {
+    "populasi_sapi": "Populasi sapi",
+    "kasus_pmk": "Riwayat kasus PMK",
+    "cakupan_vaksin_pct": "Cakupan vaksinasi",
+    "suhu_c": "Suhu udara",
+    "kelembapan_pct": "Kelembapan",
+    "curah_hujan_mm": "Curah hujan",
+    "kepadatan_ternak_km2": "Kepadatan ternak",
+    "jarak_pasar_hewan_km": "Jarak ke pasar hewan",
+    "jarak_rph_km": "Jarak ke RPH",
+    "neighbour_lag_kasus": "Kasus kecamatan tetangga"
+  },
+  "kelas_mapping": {
+    "Rendah": 0,
+    "Sedang": 1,
+    "Tinggi": 2,
+    "Sangat Tinggi": 3
+  },
+  "spatial_cv": {
+    "metode": "Cluster kontigu ketetanggaan + StratifiedGroupKFold",
+    "n_splits": 4,
+    "seed": 42,
+    "cluster": [
+      {
+        "fold": 0,
+        "unit_id": [
+          "33.09.01",
+          "33.09.02",
+          "33.09.06",
+          "33.09.07",
+          "33.09.08",
+          "33.09.20"
+        ],
+        "kecamatan": [
+          "Selo",
+          "Ampel",
+          "Mojosongo",
+          "Teras",
+          "Sawit",
+          "Gladagsari"
+        ]
+      },
+      {
+        "fold": 1,
+        "unit_id": [
+          "33.09.03",
+          "33.09.09",
+          "33.09.10",
+          "33.09.11",
+          "33.09.12",
+          "33.09.13"
+        ],
+        "kecamatan": [
+          "Cepogo",
+          "Banyudono",
+          "Sambi",
+          "Ngemplak",
+          "Nogosari",
+          "Simo"
+        ]
+      },
+      {
+        "fold": 2,
+        "unit_id": [
+          "33.09.04",
+          "33.09.14",
+          "33.09.15",
+          "33.09.16",
+          "33.09.21"
+        ],
+        "kecamatan": [
+          "Musuk",
+          "Karanggede",
+          "Klego",
+          "Andong",
+          "Tamansari"
+        ]
+      },
+      {
+        "fold": 3,
+        "unit_id": [
+          "33.09.05",
+          "33.09.17",
+          "33.09.18",
+          "33.09.19",
+          "33.09.22"
+        ],
+        "kecamatan": [
+          "Boyolali",
+          "Kemusu",
+          "Wonosegoro",
+          "Juwangi",
+          "Wonosamodro"
+        ]
+      }
+    ],
+    "ukuran_cluster": [
+      6,
+      6,
+      5,
+      5
+    ]
+  },
+  "baseline": {
+    "kelas_mayoritas": "Sedang",
+    "aturan_override": "kasus>=35/skor>=0.75 -> Sangat Tinggi; kasus>=18/skor>=0.50 -> Tinggi; skor>=0.25 -> Sedang"
+  },
+  "model_comparison": [
+    {
+      "algoritma": "Regresi Logistik",
+      "kode": "logreg",
+      "is_baseline": false,
+      "akurasi": 0.9306,
+      "f1_macro": 0.7056,
+      "auc_roc": 0.9843,
+      "cohen_kappa": 0.8725,
+      "brier_score": 0.1173,
+      "morans_i": -0.0244
+    },
+    {
+      "algoritma": "Random Forest",
+      "kode": "rf",
+      "is_baseline": false,
+      "akurasi": 0.8523,
+      "f1_macro": 0.6147,
+      "auc_roc": 0.9782,
+      "cohen_kappa": 0.7184,
+      "brier_score": 0.1919,
+      "morans_i": 0.0852
+    },
+    {
+      "algoritma": "XGBoost",
+      "kode": "xgb",
+      "is_baseline": false,
+      "akurasi": 0.8497,
+      "f1_macro": 0.6502,
+      "auc_roc": 0.8969,
+      "cohen_kappa": 0.7143,
+      "brier_score": 0.2269,
+      "morans_i": 0.1242
+    },
+    {
+      "algoritma": "ANN (MLP)",
+      "kode": "mlp",
+      "is_baseline": false,
+      "akurasi": 0.8081,
+      "f1_macro": 0.4172,
+      "auc_roc": 0.6507,
+      "cohen_kappa": 0.6262,
+      "brier_score": 0.4574,
+      "morans_i": 0.1397
+    },
+    {
+      "algoritma": "Baseline (Mayoritas)",
+      "kode": "Baseline (Mayoritas)",
+      "is_baseline": true,
+      "akurasi": 0.5505,
+      "f1_macro": 0.1775,
+      "auc_roc": 0.5,
+      "cohen_kappa": 0.0,
+      "brier_score": 0.899,
+      "morans_i": 0.1891
+    },
+    {
+      "algoritma": "Baseline (Aturan Pakar)",
+      "kode": "Baseline (Aturan Pakar)",
+      "is_baseline": true,
+      "akurasi": 1.0,
+      "f1_macro": 1.0,
+      "auc_roc": 1.0,
+      "cohen_kappa": 1.0,
+      "brier_score": 0.0,
+      "morans_i": 0.0
+    }
+  ],
+  "best_model": {
+    "algoritma": "Regresi Logistik",
+    "kode": "logreg",
+    "versi": "v2.0.0-logreg",
+    "file": "pmk_model.pkl",
+    "alasan": "F1-macro tertinggi, tie-break AUC-ROC / Brier / |Moran's I|"
+  },
+  "confusion_matrix": {
+    "labels": [
+      "Rendah",
+      "Sedang",
+      "Tinggi",
+      "Sangat Tinggi"
+    ],
+    "per_model": {
+      "logreg": [
+        [
+          308,
+          6,
+          0,
+          0
+        ],
+        [
+          21,
+          403,
+          12,
+          0
+        ],
+        [
+          0,
+          6,
+          24,
+          3
+        ],
+        [
+          0,
+          0,
+          7,
+          2
+        ]
+      ],
+      "rf": [
+        [
+          244,
+          70,
+          0,
+          0
+        ],
+        [
+          30,
+          406,
+          0,
+          0
+        ],
+        [
+          0,
+          8,
+          25,
+          0
+        ],
+        [
+          0,
+          0,
+          9,
+          0
+        ]
+      ],
+      "xgb": [
+        [
+          251,
+          63,
+          0,
+          0
+        ],
+        [
+          36,
+          399,
+          1,
+          0
+        ],
+        [
+          0,
+          11,
+          22,
+          0
+        ],
+        [
+          0,
+          0,
+          8,
+          1
+        ]
+      ],
+      "mlp": [
+        [
+          255,
+          57,
+          2,
+          0
+        ],
+        [
+          44,
+          385,
+          7,
+          0
+        ],
+        [
+          0,
+          33,
+          0,
+          0
+        ],
+        [
+          0,
+          9,
+          0,
+          0
+        ]
+      ]
+    }
+  },
+  "feature_importance": {
+    "populasi_sapi": 0.057059,
+    "kasus_pmk": 0.025252,
+    "cakupan_vaksin_pct": 0.314937,
+    "suhu_c": 0.009928,
+    "kelembapan_pct": 0.021255,
+    "curah_hujan_mm": 0.019813,
+    "kepadatan_ternak_km2": 0.200836,
+    "jarak_pasar_hewan_km": 0.195185,
+    "jarak_rph_km": 0.084325,
+    "neighbour_lag_kasus": 0.071408
+  },
+  "shap": {
+    "explainer": "KernelExplainer",
+    "file": "shap_explainer.pkl"
+  },
+  "registry_status": "postgis"
 }

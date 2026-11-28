@@ -47,3 +47,38 @@ Kabupaten Boyolali resmi terdiri dari **22 Kecamatan** (termasuk Gladagsari, Tam
 2. **Fase 2 (Modeling & XAI)**: Pelatihan model klasifikasi/regresi risiko PMK dan analisis kontribusi fitur via SHAP.
 3. **Fase 3 (Mesin Keputusan & Backend)**: Formulasi aturan pendukung keputusan (prioritas vaksinasi) dan pembuatan API.
 4. **Fase 4 (Antarmuka SDSS)**: Visualisasi peta tematik zonasi risiko interaktif dan panel rekomendasi kebijakan.
+
+---
+
+## 🧠 Tahap 2 — Komparasi 4 Model AI & XAI (Tugas Naufal)
+
+Status: **nomor 1 selesai** (branch `naufal`).
+
+- [x] Klasifikasi **4 kelas zona** (bukan regresi): `Rendah`, `Sedang`, `Tinggi`, `Sangat Tinggi`.
+- [x] Komparasi 4 algoritma: **Regresi Logistik, Random Forest, XGBoost, ANN (MLP)**.
+- [x] **Spatial cross-validation**: cluster kontigu dari `tetangga_kecamatan_boyolali.json` + `StratifiedGroupKFold` (kecamatan bertetangga tidak terpisah train/test).
+- [x] 6 metrik: **Akurasi, F1-macro, AUC-ROC, Cohen's kappa, Brier score, Moran's I** + 2 baseline (mayoritas & aturan pakar).
+- [x] Model terbaik disimpan ke `src/models/pmk_model.pkl`; keempat model dicatat ke tabel PostGIS `model` (fallback: `model_registry_pending.json`).
+- [x] SHAP `TreeExplainer`/`KernelExplainer` → `src/models/shap_explainer.pkl`, ringkasan XAI tampil di popup peta.
+- [x] Notebook reproducible: `notebooks/01_modeling_dan_xai_pmk.ipynb`.
+
+### Cara menjalankan
+
+```bash
+# 1. Install dependency (termasuk xgboost, shap, matplotlib)
+pip install -r requirements.txt
+
+# 2. Latih + bandingkan 4 model, lalu simpan artefak & registry
+python src/models/train_model.py
+
+# 3. Saat data asli sudah tersedia, cukup ganti path dataset:
+python src/models/train_model.py --data data/processed/data_asli.csv
+
+# 4. Uji prediksi/XAI satu kecamatan & jalankan aplikasi
+python src/models/predict.py
+python run.py
+```
+
+### ⚠️ Keterbatasan data (baca sebelum menulis laporan)
+
+Dataset bawaan `data/processed/data_pmk_boyolali_multi_periode.csv` adalah **data simulasi** yang dibuat oleh `scripts/build_multi_period_data.py` dengan `seed=42`. Label `kelas_zona` dihitung dari aturan bobot + override yang sama dengan baseline pakar, sehingga baseline tersebut bernilai sempurna. Seluruh metrik yang dilaporkan saat ini adalah **uji pipeline**, **bukan bukti performa pada data nyata**. Lakukan training ulang dengan data iSIKHNAS/BPS/BMKG asli sebelum menyusun Bab 4/5.
