@@ -18,6 +18,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     rekomendasi: "/api/v1/rekomendasi",
     pengguna: "/api/v1/pengguna",
     kriteria: "/api/v1/kriteria",
+    modelInfo: "/api/v1/model/info",
+    modelXai: "/api/v1/model/xai/global",
     login: "/api/v1/auth/login",
     me: "/api/v1/auth/me",
     logout: "/api/v1/auth/logout",
@@ -176,7 +178,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     list: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>',
     download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
     users: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
-    pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>'
+    pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>',
+    shield: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>'
   };
 
   const ROLE_ACTIONS = [
@@ -204,6 +207,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       label: "Manajemen Pengguna",
       icon: "users",
       roles: ["admin"]
+    },
+    {
+      id: "model-info",
+      label: "Model &amp; XAI",
+      icon: "shield",
+      roles: ["analis_data"]
     },
     {
       id: "focus-unit",
@@ -2381,6 +2390,192 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  // ========================================================
+  // 11D. MODEL INFO & XAI GLOBAL (ANALIS DATA)
+  // ========================================================
+  const FALLBACK_MODEL = {
+    versi: "v2.0.0",
+    tanggal: "2026-11-28T14:57:46",
+    task: "klasifikasi 4 kelas zona risiko PMK",
+    real_data: false,
+    catatan:
+      "Metrik adalah uji pipeline pada data simulasi, bukan klaim performa dunia nyata.",
+    best_model: {
+      algoritma: "Regresi Logistik",
+      kode: "logreg",
+      versi: "v2.0.0-logreg",
+      alasan: "F1-macro tertinggi, tie-break AUC-ROC / Brier / |Moran's I|"
+    },
+    model_comparison: [
+      { algoritma: "Regresi Logistik", kode: "logreg", akurasi: 0.9306, f1_macro: 0.7056, auc_roc: 0.9843, cohen_kappa: 0.8725, brier_score: 0.1173, morans_i: -0.0244 },
+      { algoritma: "Random Forest", kode: "rf", akurasi: 0.8523, f1_macro: 0.6147, auc_roc: 0.9782, cohen_kappa: 0.7184, brier_score: 0.1919, morans_i: 0.0852 },
+      { algoritma: "XGBoost", kode: "xgb", akurasi: 0.8497, f1_macro: 0.6502, auc_roc: 0.8969, cohen_kappa: 0.7143, brier_score: 0.2269, morans_i: 0.1242 },
+      { algoritma: "ANN (MLP)", kode: "mlp", akurasi: 0.8081, f1_macro: 0.4172, auc_roc: 0.6507, cohen_kappa: 0.6262, brier_score: 0.4574, morans_i: 0.1397 },
+      { algoritma: "Baseline (Mayoritas)", kode: "baseline_mayoritas", is_baseline: true, akurasi: 0.5505, f1_macro: 0.1775, auc_roc: 0.5, cohen_kappa: 0, brier_score: 0.899, morans_i: 0.1891 },
+      { algoritma: "Baseline (Aturan Pakar)", kode: "baseline_pakar", is_baseline: true, akurasi: 1, f1_macro: 1, auc_roc: 1, cohen_kappa: 1, brier_score: 0, morans_i: 0 }
+    ],
+    feature_labels: {
+      populasi_sapi: "Populasi sapi",
+      kasus_pmk: "Riwayat kasus PMK",
+      cakupan_vaksin_pct: "Cakupan vaksinasi",
+      suhu_c: "Suhu udara",
+      kelembapan_pct: "Kelembapan",
+      curah_hujan_mm: "Curah hujan",
+      kepadatan_ternak_km2: "Kepadatan ternak",
+      jarak_pasar_hewan_km: "Jarak ke pasar hewan",
+      jarak_rph_km: "Jarak ke RPH",
+      neighbour_lag_kasus: "Kasus kecamatan tetangga"
+    },
+    feature_importance: {
+      populasi_sapi: 0.057059,
+      kasus_pmk: 0.025252,
+      cakupan_vaksin_pct: 0.314937,
+      suhu_c: 0.009928,
+      kelembapan_pct: 0.021255,
+      curah_hujan_mm: 0.019813,
+      kepadatan_ternak_km2: 0.200836,
+      jarak_pasar_hewan_km: 0.195185,
+      jarak_rph_km: 0.084325,
+      neighbour_lag_kasus: 0.071408
+    },
+    shap: { explainer: "KernelExplainer" }
+  };
+
+  function renderModelSummary(info, source) {
+    const element = document.getElementById("model-summary");
+    if (!element) return;
+    const best = info.best_model || {};
+    const realData = info.real_data === true;
+    element.textContent =
+      `Model terbaik: ${best.algoritma || "-"} (${best.versi || "-"})` +
+      `${best.alasan ? ` — ${best.alasan}` : ""}` +
+      ` • Tugas: ${info.task || "-"}` +
+      ` • Versi evaluasi: ${info.versi || "-"}` +
+      ` • Sumber: ${source === "api" ? "backend" : "evaluasi lokal"}` +
+      ` • Data: ${realData ? "riil" : "simulasi"}` +
+      (info.catatan ? ` • ${info.catatan}` : "");
+  }
+
+  function renderModelComparison(models, best, source) {
+    const tbody = document.getElementById("model-comparison-body");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+
+    const bestCode = best?.kode || best?.algoritma;
+    const rows = Array.isArray(models) ? models : [];
+
+    rows.forEach((model) => {
+      const row = document.createElement("tr");
+      if (model.kode === bestCode || model.algoritma === bestCode) {
+        row.className = "is-best-row";
+      }
+      const cells = [
+        model.algoritma || "-",
+        model.akurasi,
+        model.f1_macro,
+        model.auc_roc,
+        model.cohen_kappa,
+        model.brier_score,
+        model.morans_i
+      ];
+      row.innerHTML = cells
+        .map((value, index) => {
+          if (index === 0) return `<td>${escapeHtml(value)}</td>`;
+          const number = Number(value);
+          return `<td>${Number.isFinite(number) ? number.toFixed(4) : "-"}</td>`;
+        })
+        .join("");
+      tbody.appendChild(row);
+    });
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7">Data perbandingan belum tersedia.</td></tr>';
+    }
+  }
+
+  function renderFeatureBars(importance, labels, source) {
+    const container = document.getElementById("model-feature-bars");
+    if (!container) return;
+    container.innerHTML = "";
+
+    const entries = Object.entries(importance || {})
+      .map(([key, value]) => ({
+        key,
+        label: labels?.[key] || key,
+        value: Number(value)
+      }))
+      .filter((item) => Number.isFinite(item.value))
+      .sort((a, b) => b.value - a.value);
+
+    const max = entries.length ? entries[0].value : 1;
+
+    entries.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "feature-bar-row";
+      const width = max > 0 ? Math.max((item.value / max) * 100, 1) : 0;
+      row.innerHTML = `
+        <span class="feature-bar-label">${escapeHtml(item.label)}</span>
+        <span class="feature-bar-track"><span class="feature-bar-fill" style="width:${width.toFixed(1)}%"></span></span>
+        <span class="feature-bar-value">${item.value.toFixed(4)}</span>
+      `;
+      container.appendChild(row);
+    });
+
+    const method = document.getElementById("model-shap-method");
+    if (method) {
+      method.textContent = `SHAP global • ${entries.length} fitur • sumber ${source === "api" ? "backend" : "evaluasi lokal"}`;
+    }
+  }
+
+  async function openModelModal() {
+    if (state.auth?.role !== "analis_data") {
+      showToast("Halaman ini khusus Analis Data.", "error");
+      return;
+    }
+
+    const overlay = document.getElementById("model-overlay");
+    if (!overlay) return;
+    overlay.classList.remove("hidden");
+
+    try {
+      const [infoResult, xaiResult] = await Promise.all([
+        fetchResource(API.modelInfo, "sdss.model.info.v1", FALLBACK_MODEL),
+        fetchResource(API.modelXai, "sdss.model.xai.v1", {
+          feature_importance: FALLBACK_MODEL.feature_importance,
+          feature_labels: FALLBACK_MODEL.feature_labels,
+          shap: FALLBACK_MODEL.shap
+        })
+      ]);
+
+      const infoPayload = infoResult.data || {};
+      const info = Array.isArray(infoPayload) ? FALLBACK_MODEL : infoPayload;
+      const xaiPayload = xaiResult.data || {};
+      const importance = xaiPayload.feature_importance || xaiPayload.data?.feature_importance || FALLBACK_MODEL.feature_importance;
+      const labels = xaiPayload.feature_labels || xaiPayload.data?.feature_labels || info.feature_labels || FALLBACK_MODEL.feature_labels;
+      const shap = xaiPayload.shap || xaiPayload.data?.shap || info.shap || FALLBACK_MODEL.shap;
+
+      renderModelSummary(info, infoResult.source);
+      renderModelComparison(info.model_comparison || [], info.best_model, infoResult.source);
+      renderFeatureBars(importance, labels, xaiResult.source);
+
+      const method = document.getElementById("model-shap-method");
+      if (method && shap?.explainer) {
+        method.textContent = `${method.textContent} • explainer: ${shap.explainer}`;
+      }
+    } catch (error) {
+      showToast("Gagal memuat metadata model. Periksa hak akses Anda.", "error");
+    }
+  }
+
+  function closeModelModal() {
+    document.getElementById("model-overlay")?.classList.add("hidden");
+  }
+
+  function bindModelEvents() {
+    document.getElementById("btn-close-model")?.addEventListener("click", closeModelModal);
+    document.getElementById("btn-close-model-bottom")?.addEventListener("click", closeModelModal);
+  }
+
   function performRoleAction(actionId) {
     const capabilities = getCapabilities(state.auth?.role);
 
@@ -2409,6 +2604,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
       }
       openManageModal();
+      return;
+    }
+
+    if (actionId === "model-info") {
+      openModelModal();
       return;
     }
 
@@ -2639,6 +2839,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   bindAuthEvents();
   bindCaseEvents();
   bindManageEvents();
+  bindModelEvents();
 
   const storedUser = readStoredAuth();
   if (storedUser) {

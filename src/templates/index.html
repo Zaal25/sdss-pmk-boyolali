@@ -433,6 +433,41 @@
     </div>
   </div>
 
+  <!-- Model Info & Global XAI Modal (analis) -->
+  <div class="model-overlay hidden" id="model-overlay" role="dialog" aria-modal="true" aria-labelledby="model-title">
+    <div class="model-card">
+      <div class="case-header">
+        <div>
+          <span class="case-eyebrow">Tata Kelola Model AI</span>
+          <h2 class="case-title" id="model-title">Evaluasi Model &amp; Penjelasan Global</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-model" aria-label="Tutup">&times;</button>
+      </div>
+
+      <div class="model-summary" id="model-summary">-</div>
+
+      <h3 class="model-subtitle">Perbandingan Algoritma</h3>
+      <div class="manage-table-scroll model-table-scroll">
+        <table class="manage-table">
+          <thead>
+            <tr><th>Algoritma</th><th>Akurasi</th><th>F1 Macro</th><th>AUC</th><th>Kappa</th><th>Brier</th><th>Moran's I</th></tr>
+          </thead>
+          <tbody id="model-comparison-body"></tbody>
+        </table>
+      </div>
+
+      <div class="model-xai-header">
+        <h3 class="model-subtitle">Kontribusi Fitur Global (SHAP)</h3>
+        <span class="model-hint" id="model-shap-method">-</span>
+      </div>
+      <div class="feature-bars" id="model-feature-bars"></div>
+
+      <div class="case-actions">
+        <button type="button" class="btn-secondary" id="btn-close-model-bottom">Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <!-- User & Criteria Management Modal (admin) -->
   <div class="manage-overlay hidden" id="manage-overlay" role="dialog" aria-modal="true" aria-labelledby="manage-title">
     <div class="manage-card">
