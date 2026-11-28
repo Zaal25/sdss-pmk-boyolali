@@ -589,7 +589,7 @@ def fetch_zonasi_geojson_postgis(periode: str = "2026-11") -> Optional[Dict[str,
                     "Sangat Tinggi": [0.75, 1.00]
                 },
                 "versi_model": "v1.0.0-rf-shap",
-                "metode_zonasi": "PostGIS Query + Jenks Natural Breaks + Aturan Pakar",
+                "metode_zonasi": "PostGIS Query + AHP/SAW + AI komposit + aturan override",
                 "data_source": "PostgreSQL 16 + PostGIS 3.6 (sdss_pmk_boyolali)"
             },
             "features": features

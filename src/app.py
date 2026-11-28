@@ -331,8 +331,8 @@ def get_zonasi_v1():
                 "Tinggi": [0.50, 0.75],
                 "Sangat Tinggi": [0.75, 1.00]
             },
-            "versi_model": "v1.0.0-rf-shap",
-            "metode_zonasi": "Jenks Natural Breaks + Aturan Pakar (MCDM)",
+            "versi_model": "v2.0.0 - komparasi 4 algoritma (lihat tabel model)",
+            "metode_zonasi": "AHP/SAW + AI komposit Z(i)=alpha*P(i)+(1-alpha)*S(i) + aturan override",
             "data_source": source
         },
         "features": geojson.get("features", [])

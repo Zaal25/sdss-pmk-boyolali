@@ -52,7 +52,7 @@ Kabupaten Boyolali resmi terdiri dari **22 Kecamatan** (termasuk Gladagsari, Tam
 
 ## 🧠 Tahap 2 — Komparasi 4 Model AI & XAI (Tugas Naufal)
 
-Status: **nomor 1 selesai** (branch `naufal`).
+Status: **nomor 1 & 2 selesai** (branch `naufal`).
 
 - [x] Klasifikasi **4 kelas zona** (bukan regresi): `Rendah`, `Sedang`, `Tinggi`, `Sangat Tinggi`.
 - [x] Komparasi 4 algoritma: **Regresi Logistik, Random Forest, XGBoost, ANN (MLP)**.
@@ -61,6 +61,7 @@ Status: **nomor 1 selesai** (branch `naufal`).
 - [x] Model terbaik disimpan ke `src/models/pmk_model.pkl`; keempat model dicatat ke tabel PostGIS `model` (fallback: `model_registry_pending.json`).
 - [x] SHAP `TreeExplainer`/`KernelExplainer` → `src/models/shap_explainer.pkl`, ringkasan XAI tampil di popup peta.
 - [x] Notebook reproducible: `notebooks/01_modeling_dan_xai_pmk.ipynb`.
+- [x] **Nomor 2 — Jalur Pakar MCDM**: bobot AHP (CR < 0.1), skor SAW, komposit `Z(i) = α·P(i) + (1−α)·S(i)`, dan aturan override. Hasil ditulis ke tabel PostGIS `zona` (fallback `zona_pending.json`), detail ke `data/processed/zonasi_mcdm.csv`, metode ke `src/models/mcdm_report.json`.
 
 ### Cara menjalankan
 
@@ -74,7 +75,11 @@ python src/models/train_model.py
 # 3. Saat data asli sudah tersedia, cukup ganti path dataset:
 python src/models/train_model.py --data data/processed/data_asli.csv
 
-# 4. Uji prediksi/XAI satu kecamatan & jalankan aplikasi
+# 4. Hitung ulang zona dengan AHP/SAW + skor AI + override
+python scripts/hitung_zonasi_mcdm.py                 # alpha default 0.6
+python scripts/hitung_zonasi_mcdm.py --alpha 0.7     # kubur bobot AI
+
+# 5. Uji prediksi/XAI satu kecamatan & jalankan aplikasi
 python src/models/predict.py
 python run.py
 ```
