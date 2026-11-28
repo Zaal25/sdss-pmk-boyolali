@@ -6,7 +6,7 @@
  * Mode kompatibilitas: /api/geojson + /api/summary (selama masa transisi)
  */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   // ========================================================
   // 1. KONFIGURASI API & ZONA
   // ========================================================
@@ -947,6 +947,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const active =
         state.periode && list.includes(state.periode) ? state.periode : state.periodeTerbaru;
+      // Pastikan state mengikuti periode terbaru dari backend. Backend bisa saja
+      // memiliki default /api/v1/zonasi yang berbeda dari /api/v1/periode.
+      state.periode = active || null;
       if (active) select.value = active;
       updatePeriodeUi(active);
     } catch (error) {
@@ -2142,7 +2145,9 @@ document.addEventListener("DOMContentLoaded", () => {
     updateAuthUi();
   }
 
-  loadPeriodeOptions();
-  loadData();
+  // Tunggu daftar periode sebelum load pertama agar state.periode sudah
+  // mengikuti "periode_terbaru" dari backend, bukan default endpoint zonasi.
+  await loadPeriodeOptions();
+  loadData(state.periode);
   verifySession(storedUser);
 });
