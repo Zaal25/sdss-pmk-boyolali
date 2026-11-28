@@ -47,3 +47,62 @@ Kabupaten Boyolali resmi terdiri dari **22 Kecamatan** (termasuk Gladagsari, Tam
 2. **Fase 2 (Modeling & XAI)**: Pelatihan model klasifikasi/regresi risiko PMK dan analisis kontribusi fitur via SHAP.
 3. **Fase 3 (Mesin Keputusan & Backend)**: Formulasi aturan pendukung keputusan (prioritas vaksinasi) dan pembuatan API.
 4. **Fase 4 (Antarmuka SDSS)**: Visualisasi peta tematik zonasi risiko interaktif dan panel rekomendasi kebijakan.
+
+---
+
+## 🧠 Tahap 2 — Komparasi 4 Model AI & XAI (Tugas Naufal)
+
+Status: **nomor 1, 2 & 3 selesai** (branch `naufal`).
+
+- [x] Klasifikasi **4 kelas zona** (bukan regresi): `Rendah`, `Sedang`, `Tinggi`, `Sangat Tinggi`.
+- [x] Komparasi 4 algoritma: **Regresi Logistik, Random Forest, XGBoost, ANN (MLP)**.
+- [x] **Spatial cross-validation**: cluster kontigu dari `tetangga_kecamatan_boyolali.json` + `StratifiedGroupKFold` (kecamatan bertetangga tidak terpisah train/test).
+- [x] 6 metrik: **Akurasi, F1-macro, AUC-ROC, Cohen's kappa, Brier score, Moran's I** + 2 baseline (mayoritas & aturan pakar).
+- [x] Model terbaik disimpan ke `src/models/pmk_model.pkl`; keempat model dicatat ke tabel PostGIS `model` (fallback: `model_registry_pending.json`).
+- [x] SHAP `TreeExplainer`/`KernelExplainer` → `src/models/shap_explainer.pkl`, ringkasan XAI tampil di popup peta.
+- [x] Notebook reproducible: `notebooks/01_modeling_dan_xai_pmk.ipynb`.
+- [x] **Nomor 2 — Jalur Pakar MCDM**: bobot AHP (CR < 0.1), skor SAW, komposit `Z(i) = α·P(i) + (1−α)·S(i)`, dan aturan override. Hasil ditulis ke tabel PostGIS `zona` (fallback `zona_pending.json`), detail ke `data/processed/zonasi_mcdm.csv`, metode ke `src/models/mcdm_report.json`.
+- [x] **Nomor 3 — API Backend & Keamanan**: login RBAC terhubung tabel `pengguna`/`peran`, jejak `log_audit` untuk login/logout/input/verifikasi/simulasi/ekspor, input & verifikasi kasus ke tabel `kasus`, simulasi what-if, serta ekspor CSV/Excel/GeoJSON.
+
+### Endpoint baru (nomor 3)
+
+| Method | Endpoint | Hak akses |
+|---|---|---|
+| POST | `/api/v1/auth/login` | publik (role dari DB atau demo) |
+| POST | `/api/v1/auth/logout` | pengguna login |
+| GET/POST | `/api/v1/kasus` | GET: login; POST: `admin`, `petugas_puskeswan` |
+| POST | `/api/v1/kasus/<id>/verifikasi` | `admin`, `kepala_dinas` |
+| POST | `/api/v1/simulasi/what-if` | `admin`, `kepala_dinas`, `analis_data`, `petugas_puskeswan` |
+| GET | `/api/v1/ekspor/csv`, `/excel`, `/geojson` | `admin`, `kepala_dinas`, `analis_data` |
+
+Contoh simulasi:
+```json
+{"unit_id": "33.09.03", "periode": "2026-11",
+ "perubahan": {"cakupan_vaksin_pct": 25, "kasus_pmk": -15}}
+```
+`perubahan` adalah **delta** terhadap nilai saat ini; respons berisi skor & kelas sebelum/sesudah beserta rekomendasi (tidak disimpan ke DB).
+
+### Cara menjalankan
+
+```bash
+# 1. Install dependency (termasuk xgboost, shap, matplotlib)
+pip install -r requirements.txt
+
+# 2. Latih + bandingkan 4 model, lalu simpan artefak & registry
+python src/models/train_model.py
+
+# 3. Saat data asli sudah tersedia, cukup ganti path dataset:
+python src/models/train_model.py --data data/processed/data_asli.csv
+
+# 4. Hitung ulang zona dengan AHP/SAW + skor AI + override
+python scripts/hitung_zonasi_mcdm.py                 # alpha default 0.6
+python scripts/hitung_zonasi_mcdm.py --alpha 0.7     # kubur bobot AI
+
+# 5. Uji prediksi/XAI satu kecamatan & jalankan aplikasi
+python src/models/predict.py
+python run.py
+```
+
+### ⚠️ Keterbatasan data (baca sebelum menulis laporan)
+
+Dataset bawaan `data/processed/data_pmk_boyolali_multi_periode.csv` adalah **data simulasi** yang dibuat oleh `scripts/build_multi_period_data.py` dengan `seed=42`. Label `kelas_zona` dihitung dari aturan bobot + override yang sama dengan baseline pakar, sehingga baseline tersebut bernilai sempurna. Seluruh metrik yang dilaporkan saat ini adalah **uji pipeline**, **bukan bukti performa pada data nyata**. Lakukan training ulang dengan data iSIKHNAS/BPS/BMKG asli sebelum menyusun Bab 4/5.

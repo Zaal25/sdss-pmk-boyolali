@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 import pandas as pd
 import psycopg2
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import Json, RealDictCursor
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 SPATIAL_GEOJSON = BASE_DIR / "data" / "spatial" / "Kabupaten Boyolali-KECAMATAN.geojson"
@@ -588,8 +588,8 @@ def fetch_zonasi_geojson_postgis(periode: str = "2026-11") -> Optional[Dict[str,
                     "Tinggi": [0.50, 0.75],
                     "Sangat Tinggi": [0.75, 1.00]
                 },
-                "versi_model": "v1.0.0-rf-shap",
-                "metode_zonasi": "PostGIS Query + Jenks Natural Breaks + Aturan Pakar",
+                "versi_model": "v2.0.0 - komparasi 4 algoritma (lihat tabel model)",
+                "metode_zonasi": "PostGIS Query + AHP/SAW + AI komposit + aturan override",
                 "data_source": "PostgreSQL 16 + PostGIS 3.6 (sdss_pmk_boyolali)"
             },
             "features": features
@@ -597,6 +597,144 @@ def fetch_zonasi_geojson_postgis(periode: str = "2026-11") -> Optional[Dict[str,
     except Exception as e:
         print(f"[WARNING] Gagal mengambil GeoJSON dari PostGIS ({e})")
         return None
+
+
+# =====================================================================
+# HELPERS TAHAP 2 / NOMOR 3 - Keamanan, Audit & Kasus
+# =====================================================================
+
+def ambil_pengguna(username: str) -> Optional[Dict[str, Any]]:
+    """Ambil data pengguna + peran dari PostGIS untuk login RBAC."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.username, u.nama_lengkap, u.unit_id,
+                       p.nama_peran AS peran
+                FROM pengguna u
+                LEFT JOIN peran p ON u.peran_id = p.id
+                WHERE u.username = %s;
+                """,
+                (username,),
+            )
+            row = cur.fetchone()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca pengguna dari DB ({e})")
+        return None
+
+
+def catat_log_audit(aksi: str, rincian: Dict[str, Any] = None,
+                    username: str = None, ip_address: str = None) -> bool:
+    """Tulis jejak audit ke tabel log_audit (best-effort)."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor() as cur:
+            pengguna_id = None
+            if username:
+                cur.execute("SELECT id FROM pengguna WHERE username = %s;", (username,))
+                found = cur.fetchone()
+                pengguna_id = found[0] if found else None
+            cur.execute(
+                """
+                INSERT INTO log_audit (pengguna_id, aksi, rincian, ip_address)
+                VALUES (%s, %s, %s, %s);
+                """,
+                (pengguna_id, aksi, Json(rincian or {}), ip_address),
+            )
+        conn.commit()
+        conn.close()
+        return True
+    except Exception as e:
+        print(f"[WARNING] Gagal menulis log_audit ({e})")
+        return False
+
+
+def simpan_kasus(unit_id: str, tanggal: str, jumlah_terinfeksi: int,
+                 status_konfirmasi: str, dicatat_oleh: str, catatan: str = "") -> Optional[Dict[str, Any]]:
+    """Simpan laporan kasus baru ke tabel PostGIS `kasus`."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                INSERT INTO kasus (unit_id, tanggal, jumlah_terinfeksi,
+                                   status_konfirmasi, dicatat_oleh, catatan)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id, unit_id, TO_CHAR(tanggal, 'YYYY-MM-DD') AS tanggal,
+                          jumlah_terinfeksi, status_konfirmasi, dicatat_oleh, catatan;
+                """,
+                (unit_id, tanggal, int(jumlah_terinfeksi), status_konfirmasi, dicatat_oleh, catatan),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal menyimpan kasus ke DB ({e})")
+        return None
+
+
+def verifikasi_kasus(kasus_id: int, status_konfirmasi: str,
+                     jumlah_terinfeksi: int = None, catatan: str = None):
+    """Verifikasi kasus. Mengembalikan (data_sebelum, data_sesudah)."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, unit_id, TO_CHAR(tanggal, 'YYYY-MM-DD') AS tanggal,
+                       jumlah_terinfeksi, status_konfirmasi, dicatat_oleh, catatan
+                FROM kasus WHERE id = %s;
+                """,
+                (kasus_id,),
+            )
+            before = cur.fetchone()
+            if not before:
+                conn.close()
+                return None, None
+            cur.execute(
+                """
+                UPDATE kasus
+                SET status_konfirmasi = %s,
+                    jumlah_terinfeksi = COALESCE(%s, jumlah_terinfeksi),
+                    catatan = COALESCE(%s, catatan)
+                WHERE id = %s
+                RETURNING id, unit_id, TO_CHAR(tanggal, 'YYYY-MM-DD') AS tanggal,
+                          jumlah_terinfeksi, status_konfirmasi, dicatat_oleh, catatan;
+                """,
+                (status_konfirmasi, jumlah_terinfeksi, catatan, kasus_id),
+            )
+            after = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(before), dict(after)
+    except Exception as e:
+        print(f"[WARNING] Gagal verifikasi kasus di DB ({e})")
+        return None, None
+
+
+def ambil_kasus(limit: int = 100) -> list:
+    """Ambil daftar kasus terbaru dari PostGIS."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT id, unit_id, TO_CHAR(tanggal, 'YYYY-MM-DD') AS tanggal,
+                       jumlah_terinfeksi, status_konfirmasi, dicatat_oleh, catatan
+                FROM kasus ORDER BY created_at DESC LIMIT %s;
+                """,
+                (int(limit),),
+            )
+            rows = cur.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca kasus dari DB ({e})")
+        return []
 
 
 if __name__ == "__main__":
