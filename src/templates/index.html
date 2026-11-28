@@ -433,6 +433,73 @@
     </div>
   </div>
 
+  <!-- User & Criteria Management Modal (admin) -->
+  <div class="manage-overlay hidden" id="manage-overlay" role="dialog" aria-modal="true" aria-labelledby="manage-title">
+    <div class="manage-card">
+      <div class="case-header">
+        <div>
+          <span class="case-eyebrow">Konfigurasi Sistem</span>
+          <h2 class="case-title" id="manage-title">Manajemen Pengguna &amp; Kriteria</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-manage" aria-label="Tutup">&times;</button>
+      </div>
+
+      <div class="manage-tabs">
+        <button type="button" class="manage-tab-btn is-active" data-manage-tab="users">Pengguna</button>
+        <button type="button" class="manage-tab-btn" data-manage-tab="criteria">Bobot Kriteria</button>
+      </div>
+
+      <div class="manage-tab-content" id="manage-tab-users">
+        <p class="case-desc">Kelola akun dan hak akses. Perubahan role langsung memengaruhi navigasi setelah sesi dimuat ulang.</p>
+        <div class="manage-message hidden" id="manage-users-message" role="status" aria-live="polite"></div>
+        <div class="manage-table-scroll">
+          <table class="manage-table">
+            <thead>
+              <tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit ID</th><th>Aksi</th></tr>
+            </thead>
+            <tbody id="manage-users-body"></tbody>
+          </table>
+        </div>
+        <form id="manage-user-form" class="manage-add-form">
+          <input type="text" id="new-user-username" class="form-input" placeholder="username" required>
+          <input type="text" id="new-user-nama" class="form-input" placeholder="Nama lengkap" required>
+          <select id="new-user-role" class="form-input">
+            <option value="kepala_dinas">Kepala Dinas</option>
+            <option value="admin">Admin Program</option>
+            <option value="petugas_puskeswan">Petugas Puskeswan</option>
+            <option value="analis_data">Analis Data</option>
+            <option value="peternak">Peternak</option>
+          </select>
+          <input type="text" id="new-user-unit" class="form-input" placeholder="Unit ID (opsional)">
+          <button type="submit" class="btn-primary">Tambah</button>
+        </form>
+        <div class="case-actions">
+          <button type="button" class="btn-secondary" id="btn-cancel-manage">Tutup</button>
+          <button type="button" class="btn-primary" id="btn-save-users">Simpan Perubahan</button>
+        </div>
+      </div>
+
+      <div class="manage-tab-content hidden" id="manage-tab-criteria">
+        <p class="case-desc">Bobot kriteria AHP/SAW yang dipakai mesin keputusan. Total bobot harus mendekati 1,00.</p>
+        <div class="manage-message hidden" id="manage-criteria-message" role="status" aria-live="polite"></div>
+        <div class="manage-table-scroll">
+          <table class="manage-table">
+            <thead>
+              <tr><th>Kriteria</th><th>Jenis</th><th>Bobot</th></tr>
+            </thead>
+            <tbody id="manage-criteria-body"></tbody>
+          </table>
+        </div>
+        <div class="manage-hint" id="manage-criteria-sum">Total bobot: -</div>
+        <div class="manage-hint" id="manage-criteria-meta">Metode: AHP geometric mean (Saaty)</div>
+        <div class="case-actions">
+          <button type="button" class="btn-secondary" id="btn-cancel-manage-criteria">Tutup</button>
+          <button type="button" class="btn-primary" id="btn-save-criteria">Simpan Bobot</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast notifications -->
   <div class="toast-stack" id="toast-stack" aria-live="polite" aria-atomic="false"></div>
 

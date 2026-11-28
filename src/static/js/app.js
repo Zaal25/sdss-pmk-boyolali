@@ -16,6 +16,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     periode: "/api/v1/periode",
     kasus: "/api/v1/kasus",
     rekomendasi: "/api/v1/rekomendasi",
+    pengguna: "/api/v1/pengguna",
+    kriteria: "/api/v1/kriteria",
     login: "/api/v1/auth/login",
     me: "/api/v1/auth/me",
     logout: "/api/v1/auth/logout",
@@ -149,6 +151,25 @@ document.addEventListener("DOMContentLoaded", async () => {
       demo: true
     }
   };
+
+  // Data demo untuk UI manajemen. Dipakai hanya jika endpoint backend belum ada.
+  const DEMO_PENGGUNA = [
+    { id: 1, username: "kepala_dinas", nama: "Kepala Dinas", role: "kepala_dinas", unit_id: "", status: "aktif" },
+    { id: 2, username: "admin_program", nama: "Admin Program", role: "admin", unit_id: "", status: "aktif" },
+    { id: 3, username: "petugas_cepogo", nama: "Petugas Cepogo", role: "petugas_puskeswan", unit_id: "33.09.03", status: "aktif" },
+    { id: 4, username: "analis_data", nama: "Analis Data", role: "analis_data", unit_id: "", status: "aktif" },
+    { id: 5, username: "peternak_cepogo", nama: "Peternak Cepogo", role: "peternak", unit_id: "33.09.03", status: "aktif" },
+    { id: 6, username: "petugas_sawit", nama: "Petugas Sawit", role: "petugas_puskeswan", unit_id: "33.09.08", status: "aktif" }
+  ];
+
+  // Bobot mengikuti mcdm_report.json (AHP geometric mean, CR = 0.000495).
+  const DEMO_KRITERIA = [
+    { kode: "kasus_pmk", nama: "Riwayat kasus PMK", jenis: "benefit", bobot: 0.413047 },
+    { kode: "kepadatan_ternak_km2", nama: "Kepadatan ternak", jenis: "benefit", bobot: 0.206524 },
+    { kode: "neighbour_lag_kasus", nama: "Kasus kecamatan tetangga", jenis: "benefit", bobot: 0.14095 },
+    { kode: "cakupan_vaksin_pct", nama: "Cakupan vaksinasi", jenis: "cost", bobot: 0.14095 },
+    { kode: "jarak_pasar_hewan_km", nama: "Jarak ke pasar hewan", jenis: "cost", bobot: 0.098529 }
+  ];
 
   const ACTION_ICONS = {
     plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
@@ -2038,6 +2059,328 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
+  // ========================================================
+  // 11C. MANAJEMEN PENGGUNA & BOBOT KRITERIA (ADMIN)
+  // ========================================================
+  const USER_STORAGE_KEY = "sdss.users.v1";
+  const CRITERIA_STORAGE_KEY = "sdss.kriteria.v1";
+
+  function readLocalList(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return JSON.parse(JSON.stringify(fallback));
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : JSON.parse(JSON.stringify(fallback));
+    } catch (error) {
+      console.warn("[SDSS] Data lokal tidak valid:", error.message);
+      return JSON.parse(JSON.stringify(fallback));
+    }
+  }
+
+  function writeLocalList(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (error) {
+      console.warn("[SDSS] Gagal menyimpan data lokal:", error.message);
+      return false;
+    }
+  }
+
+  async function fetchResource(url, fallbackKey, fallbackValue) {
+    try {
+      const data = await fetchJSON(url);
+      return { data, source: "api" };
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) throw error;
+      console.debug(`[SDSS] ${url} belum tersedia, memakai data lokal.`);
+      return { data: readLocalList(fallbackKey, fallbackValue), source: "local" };
+    }
+  }
+
+  function setManageMessage(id, message, type = "info") {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.className = `manage-message${message ? ` is-${type}` : " hidden"}`;
+    element.textContent = message || "";
+  }
+
+  function switchManageTab(tab) {
+    document.querySelectorAll(".manage-tab-btn").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.manageTab === tab);
+    });
+    document.getElementById("manage-tab-users")?.classList.toggle("hidden", tab !== "users");
+    document.getElementById("manage-tab-criteria")?.classList.toggle("hidden", tab !== "criteria");
+  }
+
+  function showManageMessage(source, message) {
+    const suffix = source === "api" ? "" : " (mode lokal)";
+    showToast(`${message}${suffix}`, source === "api" ? "success" : "info");
+  }
+
+  function renderUsersTable(users, source) {
+    const tbody = document.getElementById("manage-users-body");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+
+    users.forEach((user) => {
+      const row = document.createElement("tr");
+      row.dataset.id = String(user.id ?? "");
+      row.dataset.username = String(user.username ?? "");
+      row.innerHTML = `
+        <td><strong>${escapeHtml(user.username)}</strong></td>
+        <td><input type="text" class="user-nama" value="${escapeHtml(user.nama ?? "")}"></td>
+        <td>
+          <select class="user-role">
+            ${Object.entries(ROLE_META)
+              .map(
+                ([key, meta]) =>
+                  `<option value="${key}"${key === user.role ? " selected" : ""}>${meta.label}</option>`
+              )
+              .join("")}
+          </select>
+        </td>
+        <td><input type="text" class="user-unit" value="${escapeHtml(user.unit_id ?? "")}" placeholder="-"></td>
+        <td><button type="button" class="btn-hapus" data-hapus="${escapeHtml(user.username)}">Hapus</button></td>
+      `;
+      row.querySelector(".btn-hapus").addEventListener("click", () => {
+        row.remove();
+        setManageMessage("manage-users-message", "Pengguna dihapus dari daftar. Klik Simpan Perubahan.", "info");
+      });
+      tbody.appendChild(row);
+    });
+
+    if (!users.length) {
+      tbody.innerHTML = '<tr><td colspan="5">Belum ada pengguna.</td></tr>';
+    }
+    setManageMessage(
+      "manage-users-message",
+      source === "api" ? "Data pengguna dimuat dari backend." : "Backend belum tersedia; memakai data demo lokal.",
+      source === "api" ? "success" : "info"
+    );
+  }
+
+  function renderCriteriaTable(items, meta, source) {
+    const tbody = document.getElementById("manage-criteria-body");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+
+    items.forEach((item) => {
+      const row = document.createElement("tr");
+      row.dataset.kode = String(item.kode ?? "");
+      row.innerHTML = `
+        <td><strong>${escapeHtml(item.nama || item.kode)}</strong></td>
+        <td><span class="gov-badge">${escapeHtml(item.jenis || "-")}</span></td>
+        <td><input type="number" class="criteria-bobot" min="0" max="1" step="0.000001" value="${Number(item.bobot || 0).toFixed(6)}"></td>
+      `;
+      tbody.appendChild(row);
+    });
+
+    const sum = items.reduce((total, item) => total + (Number(item.bobot) || 0), 0);
+    const sumElement = document.getElementById("manage-criteria-sum");
+    if (sumElement) sumElement.textContent = `Total bobot: ${sum.toFixed(6)}`;
+
+    const metaElement = document.getElementById("manage-criteria-meta");
+    if (metaElement) {
+      const cr = meta?.ahp?.cr;
+      const method = meta?.ahp?.metode || "AHP geometric mean (Saaty)";
+      metaElement.textContent =
+        `Metode: ${method}${cr != null ? ` • CR: ${Number(cr).toFixed(6)} (konsisten)` : ""}` +
+        (source === "api" ? "" : " • data lokal");
+    }
+
+    setManageMessage(
+      "manage-criteria-message",
+      source === "api" ? "Bobot kriteria dimuat dari backend." : "Backend belum tersedia; memakai bobot AHP lokal.",
+      source === "api" ? "success" : "info"
+    );
+  }
+
+  async function openManageModal() {
+    if (!getCapabilities(state.auth?.role).manageUsers) {
+      showToast("Peran Anda tidak memiliki akses manajemen.", "error");
+      return;
+    }
+
+    const overlay = document.getElementById("manage-overlay");
+    if (!overlay) return;
+    overlay.classList.remove("hidden");
+    switchManageTab("users");
+
+    try {
+      const [usersResult, criteriaResult] = await Promise.all([
+        fetchResource(API.pengguna, USER_STORAGE_KEY, DEMO_PENGGUNA),
+        fetchResource(API.kriteria, CRITERIA_STORAGE_KEY, DEMO_KRITERIA)
+      ]);
+      state.manageSource = {
+        users: usersResult.source,
+        criteria: criteriaResult.source
+      };
+      const usersPayload = usersResult.data || {};
+      renderUsersTable(
+        Array.isArray(usersPayload) ? usersPayload : usersPayload.data || [],
+        usersResult.source
+      );
+      const criteriaPayload = criteriaResult.data || {};
+      const criteriaItems = Array.isArray(criteriaPayload)
+        ? criteriaPayload
+        : criteriaPayload.data || criteriaPayload.kriteria || [];
+      const criteriaMeta = Array.isArray(criteriaPayload) ? {} : criteriaPayload.metadata || criteriaPayload;
+      renderCriteriaTable(criteriaItems, criteriaMeta, criteriaResult.source);
+    } catch (error) {
+      showToast("Gagal memuat data manajemen. Periksa hak akses Anda.", "error");
+      setManageMessage("manage-users-message", error.message || "Akses ditolak.", "error");
+    }
+  }
+
+  function closeManageModal() {
+    document.getElementById("manage-overlay")?.classList.add("hidden");
+  }
+
+  function collectUsers() {
+    return Array.from(document.querySelectorAll("#manage-users-body tr[data-id]")).map((row) => ({
+      id: Number(row.dataset.id) || null,
+      username: row.dataset.username,
+      nama: row.querySelector(".user-nama")?.value.trim() || row.dataset.username,
+      role: row.querySelector(".user-role")?.value || "peternak",
+      unit_id: row.querySelector(".user-unit")?.value.trim() || null
+    }));
+  }
+
+  async function saveUsers() {
+    const users = collectUsers();
+    writeLocalList(USER_STORAGE_KEY, users);
+
+    let source = "local";
+    try {
+      const response = await fetch(API.pengguna, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ data: users })
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("Backend menolak perubahan pengguna.");
+      }
+      if (response.ok) source = "api";
+    } catch (error) {
+      if (error.message?.startsWith("Backend menolak")) {
+        setManageMessage("manage-users-message", error.message, "error");
+        showToast(error.message, "error");
+        return;
+      }
+      console.debug("[SDSS] Endpoint pengguna belum tersedia, perubahan disimpan lokal.");
+    }
+
+    renderUsersTable(users, source);
+    setManageMessage(
+      "manage-users-message",
+      `Data pengguna berhasil disimpan${source === "api" ? " ke backend." : " secara lokal."}`,
+      source === "api" ? "success" : "info"
+    );
+    showManageMessage(source, "Data pengguna berhasil disimpan.");
+  }
+
+  async function saveCriteria() {
+    const rows = Array.from(document.querySelectorAll("#manage-criteria-body tr[data-kode]"));
+    const bobot = {};
+    let total = 0;
+
+    rows.forEach((row) => {
+      const value = Number(row.querySelector(".criteria-bobot")?.value);
+      if (Number.isFinite(value) && value >= 0) {
+        bobot[row.dataset.kode] = value;
+        total += value;
+      }
+    });
+
+    if (Math.abs(total - 1) > 0.01) {
+      setManageMessage(
+        "manage-criteria-message",
+        `Total bobot ${total.toFixed(6)} tidak sama dengan 1,00. Perbaiki sebelum menyimpan.`,
+        "error"
+      );
+      return;
+    }
+
+    const stored = DEMO_KRITERIA.map((item) => ({
+      ...item,
+      bobot: bobot[item.kode] ?? item.bobot
+    }));
+    writeLocalList(CRITERIA_STORAGE_KEY, stored);
+
+    let source = "local";
+    try {
+      const response = await fetch(API.kriteria, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ bobot })
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("Backend menolak perubahan bobot kriteria.");
+      }
+      if (response.ok) source = "api";
+    } catch (error) {
+      if (error.message?.startsWith("Backend menolak")) {
+        setManageMessage("manage-criteria-message", error.message, "error");
+        showToast(error.message, "error");
+        return;
+      }
+      console.debug("[SDSS] Endpoint kriteria belum tersedia, bobot disimpan lokal.");
+    }
+
+    renderCriteriaTable(stored, state.manageSource?.criteriaInfo || {}, source);
+    setManageMessage(
+      "manage-criteria-message",
+      `Bobot kriteria berhasil disimpan${source === "api" ? " ke backend." : " secara lokal."}`,
+      source === "api" ? "success" : "info"
+    );
+    showManageMessage(source, "Bobot kriteria berhasil disimpan.");
+  }
+
+  function bindManageEvents() {
+    document.getElementById("btn-close-manage")?.addEventListener("click", closeManageModal);
+    document.getElementById("btn-cancel-manage")?.addEventListener("click", closeManageModal);
+    document.getElementById("btn-cancel-manage-criteria")?.addEventListener("click", closeManageModal);
+    document.getElementById("btn-save-users")?.addEventListener("click", saveUsers);
+    document.getElementById("btn-save-criteria")?.addEventListener("click", saveCriteria);
+
+    document.querySelectorAll(".manage-tab-btn").forEach((button) => {
+      button.addEventListener("click", () => switchManageTab(button.dataset.manageTab));
+    });
+
+    document.getElementById("manage-user-form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const username = document.getElementById("new-user-username")?.value.trim();
+      const nama = document.getElementById("new-user-nama")?.value.trim();
+      const role = document.getElementById("new-user-role")?.value;
+      const unitId = document.getElementById("new-user-unit")?.value.trim() || null;
+
+      if (!username || !nama || !role) return;
+
+      const tbody = document.getElementById("manage-users-body");
+      if (!tbody) return;
+      if (Array.from(tbody.querySelectorAll("tr[data-id]")).some((row) => row.dataset.username === username)) {
+        setManageMessage("manage-users-message", `Username ${username} sudah ada.`, "error");
+        return;
+      }
+
+      const users = collectUsers();
+      users.push({
+        id: users.reduce((max, user) => Math.max(max, Number(user.id) || 0), 0) + 1,
+        username,
+        nama,
+        role,
+        unit_id: unitId
+      });
+      renderUsersTable(users, state.manageSource?.users || "local");
+      setManageMessage("manage-users-message", `${username} ditambahkan. Klik Simpan Perubahan.`, "info");
+
+      event.target.reset();
+    });
+  }
+
   function performRoleAction(actionId) {
     const capabilities = getCapabilities(state.auth?.role);
 
@@ -2065,7 +2408,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         showToast("Peran Anda tidak memiliki akses manajemen pengguna.", "error");
         return;
       }
-      showToast("Modul manajemen pengguna disiapkan untuk Tahap 2.", "info");
+      openManageModal();
       return;
     }
 
@@ -2295,6 +2638,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderLoginRoles();
   bindAuthEvents();
   bindCaseEvents();
+  bindManageEvents();
 
   const storedUser = readStoredAuth();
   if (storedUser) {
