@@ -52,7 +52,7 @@ Kabupaten Boyolali resmi terdiri dari **22 Kecamatan** (termasuk Gladagsari, Tam
 
 ## 🧠 Tahap 2 — Komparasi 4 Model AI & XAI (Tugas Naufal)
 
-Status: **nomor 1 & 2 selesai** (branch `naufal`).
+Status: **nomor 1, 2 & 3 selesai** (branch `naufal`).
 
 - [x] Klasifikasi **4 kelas zona** (bukan regresi): `Rendah`, `Sedang`, `Tinggi`, `Sangat Tinggi`.
 - [x] Komparasi 4 algoritma: **Regresi Logistik, Random Forest, XGBoost, ANN (MLP)**.
@@ -62,6 +62,25 @@ Status: **nomor 1 & 2 selesai** (branch `naufal`).
 - [x] SHAP `TreeExplainer`/`KernelExplainer` → `src/models/shap_explainer.pkl`, ringkasan XAI tampil di popup peta.
 - [x] Notebook reproducible: `notebooks/01_modeling_dan_xai_pmk.ipynb`.
 - [x] **Nomor 2 — Jalur Pakar MCDM**: bobot AHP (CR < 0.1), skor SAW, komposit `Z(i) = α·P(i) + (1−α)·S(i)`, dan aturan override. Hasil ditulis ke tabel PostGIS `zona` (fallback `zona_pending.json`), detail ke `data/processed/zonasi_mcdm.csv`, metode ke `src/models/mcdm_report.json`.
+- [x] **Nomor 3 — API Backend & Keamanan**: login RBAC terhubung tabel `pengguna`/`peran`, jejak `log_audit` untuk login/logout/input/verifikasi/simulasi/ekspor, input & verifikasi kasus ke tabel `kasus`, simulasi what-if, serta ekspor CSV/Excel/GeoJSON.
+
+### Endpoint baru (nomor 3)
+
+| Method | Endpoint | Hak akses |
+|---|---|---|
+| POST | `/api/v1/auth/login` | publik (role dari DB atau demo) |
+| POST | `/api/v1/auth/logout` | pengguna login |
+| GET/POST | `/api/v1/kasus` | GET: login; POST: `admin`, `petugas_puskeswan` |
+| POST | `/api/v1/kasus/<id>/verifikasi` | `admin`, `kepala_dinas` |
+| POST | `/api/v1/simulasi/what-if` | `admin`, `kepala_dinas`, `analis_data`, `petugas_puskeswan` |
+| GET | `/api/v1/ekspor/csv`, `/excel`, `/geojson` | `admin`, `kepala_dinas`, `analis_data` |
+
+Contoh simulasi:
+```json
+{"unit_id": "33.09.03", "periode": "2026-11",
+ "perubahan": {"cakupan_vaksin_pct": 25, "kasus_pmk": -15}}
+```
+`perubahan` adalah **delta** terhadap nilai saat ini; respons berisi skor & kelas sebelum/sesudah beserta rekomendasi (tidak disimpan ke DB).
 
 ### Cara menjalankan
 

@@ -64,21 +64,27 @@ def ahp_weights(matrix: np.ndarray = AHP_MATRIX) -> Tuple[np.ndarray, Dict]:
     return weights, info
 
 
-def saw_score(df: pd.DataFrame, weights: np.ndarray) -> Tuple[np.ndarray, Dict]:
+def saw_score(df: pd.DataFrame, weights: np.ndarray,
+              reference: pd.DataFrame = None) -> Tuple[np.ndarray, Dict]:
     """
     Simple Additive Weighting (SAW).
     Benefit: (x - min) / (max - min); Cost: (max - x) / (max - min).
-    Normalisasi dihitung per scope dataframe (biasanya satu periode).
+    Batas min/max diambil dari `reference` (default: df sendiri).
+
+    Untuk simulasi what-if, `reference` diisi seluruh baris satu periode supaya
+    normalisasi tidak berubah hanya karena kita mengubah satu kecamatan.
     """
     n = len(df)
     if n == 0:
         return np.zeros(0), {}
 
+    ref = reference if reference is not None and len(reference) > 0 else df
     total = np.zeros(n, dtype=float)
     detail: Dict[str, np.ndarray] = {}
     for (col, typ, label), w in zip(KRITERIA, weights):
         vals = df[col].astype(float).to_numpy()
-        lo, hi = float(vals.min()), float(vals.max())
+        ref_vals = ref[col].astype(float).to_numpy()
+        lo, hi = float(ref_vals.min()), float(ref_vals.max())
         if hi - lo < 1e-9:
             norm = np.full(n, 0.5)
         elif typ == "benefit":
@@ -216,3 +222,78 @@ def hitung_zonasi(
         ],
     }
     return result, metadata
+
+
+def simulasi_what_if(
+    baris: pd.DataFrame,
+    model,
+    feature_cols,
+    perubahan: Dict[str, float],
+    alpha: float = 0.6,
+    mode: str = "expected",
+    reference: pd.DataFrame = None,
+    matrix: np.ndarray = AHP_MATRIX,
+) -> Dict:
+    """
+    Simulasi what-if untuk SATU kecamatan tanpa menyimpan ke database.
+
+    `perubahan` berupa DELTA pada kolom, mis. {"cakupan_vaksin_pct": 20,
+    "kasus_pmk": -10}. Batas normalisasi SAW memakai `reference` (periode yang sama).
+    """
+    weights, _ = ahp_weights(matrix)
+
+    P0 = ai_score(baris, model, feature_cols, mode)[0]
+    skor_pakar_0, _ = saw_score(baris, weights, reference)
+    S0 = skor_pakar_0[0]
+    Z0 = alpha * P0 + (1.0 - alpha) * S0
+
+    after = baris.copy()
+    for col, delta in perubahan.items():
+        if col not in after.columns:
+            continue
+        nilai = float(after[col].iloc[0]) + float(delta)
+
+        # Jaga nilai simulasi tetap masuk akal agar normalisasi SAW tidak negatif
+        if reference is not None and col in reference.columns and len(reference):
+            ref_vals = reference[col].astype(float)
+            lo, hi = float(ref_vals.min()), float(ref_vals.max())
+            if col == "cakupan_vaksin_pct":
+                lo, hi = max(lo, 0.0), min(hi, 100.0)
+            nilai = float(np.clip(nilai, lo, hi))
+        elif col in ("kasus_pmk", "jumlah_terinfeksi", "populasi_sapi",
+                     "kepadatan_ternak_km2", "neighbour_lag_kasus"):
+            nilai = max(0.0, nilai)
+
+        after[col] = nilai
+
+    P1 = ai_score(after, model, feature_cols, mode)[0]
+    skor_pakar_1, _ = saw_score(after, weights, reference)
+    S1 = skor_pakar_1[0]
+    Z1 = alpha * P1 + (1.0 - alpha) * S1
+
+    kasus0 = int(baris["kasus_pmk"].iloc[0]) if "kasus_pmk" in baris else 0
+    kasus1 = int(after["kasus_pmk"].iloc[0]) if "kasus_pmk" in after else 0
+    status = str(baris["status_konfirmasi"].iloc[0]) if "status_konfirmasi" in baris else ""
+
+    kelas0, alasan0 = klasifikasi(float(Z0), kasus0, status)
+    kelas1, alasan1 = klasifikasi(float(Z1), kasus1, status)
+
+    return {
+        "perubahan": perubahan,
+        "sebelum": {
+            "skor_ai": round(float(P0), 4),
+            "skor_pakar": round(float(S0), 4),
+            "skor_komposit": round(float(Z0), 4),
+            "kelas_zona": kelas0,
+            "alasan": alasan0,
+        },
+        "sesudah": {
+            "skor_ai": round(float(P1), 4),
+            "skor_pakar": round(float(S1), 4),
+            "skor_komposit": round(float(Z1), 4),
+            "kelas_zona": kelas1,
+            "alasan": alasan1,
+        },
+        "delta_skor_komposit": round(float(Z1 - Z0), 4),
+        "kelas_berubah": kelas0 != kelas1,
+    }

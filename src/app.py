@@ -1,8 +1,12 @@
 import csv
+import io
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request, session
+
+import pandas as pd
+from flask import Flask, Response, jsonify, render_template, request, session
 
 # Pastikan folder src dikenali oleh resolver Python
 SRC_DIR = Path(__file__).resolve().parent
@@ -10,16 +14,30 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 try:
-    from database import fetch_pmk_records, fetch_zonasi_geojson_postgis, init_database
+    from database import (
+        ambil_kasus, ambil_pengguna, catat_log_audit,
+        fetch_pmk_records, fetch_zonasi_geojson_postgis, init_database,
+        simpan_kasus, verifikasi_kasus,
+    )
     HAS_DB_MODULE = True
 except ImportError:
     HAS_DB_MODULE = False
+    ambil_kasus = ambil_pengguna = catat_log_audit = None
+    simpan_kasus = verifikasi_kasus = None
 
 try:
-    from models.predict import predict_and_explain
+    from models.predict import FEATURE_COLS, get_ai_engine, predict_and_explain
     HAS_AI_MODULE = True
 except ImportError:
     HAS_AI_MODULE = False
+    get_ai_engine = None
+    FEATURE_COLS = []
+
+try:
+    import mcdm
+    HAS_MCDM_MODULE = True
+except ImportError:
+    HAS_MCDM_MODULE = False
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = "sdss_pmk_boyolali_secret_key"
@@ -86,6 +104,61 @@ def finalisasi_kelas(props: dict, source: str) -> tuple:
             return round(score, 2), kelas
 
     return round(score, 2), map_to_4_zones(score, props.get("risk_level"), kasus)
+
+
+# =====================================================================
+# HELPER KEAMANAN & AUDIT (Tahap 2 nomor 3)
+# =====================================================================
+
+DATASET_PATH = BASE_DIR / "data" / "processed" / "data_pmk_boyolali_multi_periode.csv"
+
+
+def catat_audit(aksi: str, rincian: dict = None):
+    """Tulis log_audit untuk aksi pengguna yang sedang aktif (best-effort)."""
+    if not catat_log_audit:
+        return
+    user = session.get("user") or {}
+    catat_log_audit(
+        aksi,
+        rincian or {},
+        user.get("username"),
+        request.remote_addr,
+    )
+
+
+def user_aktif() -> dict:
+    return session.get("user") or {}
+
+
+def punya_akses(peran_diizinkan, izin: str = None):
+    """Cek session login + role/permission. Mengembalikan user atau None."""
+    user = user_aktif()
+    if not user.get("username"):
+        return None
+    if user.get("role") in peran_diizinkan:
+        return user
+    if izin and izin in (user.get("permissions") or []):
+        return user
+    return None
+
+
+def tolak_akses():
+    return jsonify({
+        "success": False,
+        "error": "Akses ditolak: pengguna belum login atau hak tidak mencukupi."
+    }), 403
+
+
+def cari_baris_dataset(unit_id: str, periode: str):
+    """Ambil satu baris lengkap dari dataset multi-periode untuk simulasi."""
+    if not DATASET_PATH.exists():
+        return None
+    with open(DATASET_PATH, mode="r", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            if (str(row.get("unit_id", "")).strip() == str(unit_id).strip()
+                    and str(row.get("periode", "")).strip() == str(periode).strip()):
+                return row
+    return None
 
 
 @app.route("/")
@@ -405,49 +478,110 @@ ROLE_PERMISSIONS = {
 
 @app.route("/api/v1/kasus", methods=["GET", "POST"])
 def manage_kasus():
-    """Pencatatan dan pembacaan kasus PMK per unit analisis."""
+    """Pencatatan dan pembacaan kasus PMK (Tahap 2: tersimpan di PostGIS)."""
     if request.method == "POST":
-        # Role guard di backend
-        user = session.get("user")
-        if user and user.get("role") == "peternak":
-            return jsonify({
-                "success": False,
-                "error": "Akses ditolak: Peternak hanya memiliki hak baca (read-only)."
-            }), 403
+        user = punya_akses(["admin", "petugas_puskeswan"], izin="manage_data")
+        if not user:
+            return tolak_akses()
 
         payload = request.get_json(silent=True) or {}
         unit_id = payload.get("unit_id")
         tanggal = payload.get("tanggal")
-        jumlah_terinfeksi = payload.get("jumlah_terinfeksi", 0)
+        jumlah = payload.get("jumlah_terinfeksi", 0)
         status = (payload.get("status_konfirmasi") or "suspek").lower()
+        catatan = payload.get("catatan", "")
 
         if not unit_id or not tanggal:
             return jsonify({"success": False, "error": "unit_id dan tanggal wajib diisi"}), 400
-
-        valid_status = ["suspek", "probable", "konfirmasi"]
-        if status not in valid_status:
+        if status not in ["suspek", "probable", "konfirmasi"]:
             status = "suspek"
 
-        new_case = {
-            "id": len(_CASES_CACHE) + 1,
-            "unit_id": unit_id,
-            "tanggal": str(tanggal),
-            "jumlah_terinfeksi": int(jumlah_terinfeksi),
-            "status_konfirmasi": status,
-            "dicatat_oleh": user.get("username", "petugas_lapangan") if user else "petugas_lapangan",
-            "catatan": payload.get("catatan", "")
-        }
-        _CASES_CACHE.append(new_case)
+        new_case = None
+        if simpan_kasus:
+            new_case = simpan_kasus(
+                str(unit_id), str(tanggal), int(jumlah), status,
+                user.get("username", "petugas_lapangan"), str(catatan),
+            )
+
+        if new_case is None:  # fallback saat DB tidak aktif
+            new_case = {
+                "id": len(_CASES_CACHE) + 1,
+                "unit_id": str(unit_id),
+                "tanggal": str(tanggal),
+                "jumlah_terinfeksi": int(jumlah),
+                "status_konfirmasi": status,
+                "dicatat_oleh": user.get("username", "petugas_lapangan"),
+                "catatan": str(catatan),
+                "mode": "cache",
+            }
+            _CASES_CACHE.append(new_case)
+
+        catat_audit("INPUT_KASUS", {
+            "kasus_id": new_case.get("id"),
+            "unit_id": new_case.get("unit_id"),
+            "jumlah_terinfeksi": new_case.get("jumlah_terinfeksi"),
+            "status_konfirmasi": new_case.get("status_konfirmasi"),
+        })
         return jsonify({
             "success": True,
             "message": "Laporan kasus PMK berhasil dicatat",
             "data": new_case
         }), 201
 
-    # GET
+    data = ambil_kasus() if ambil_kasus else []
+    if not data:
+        data = list(_CASES_CACHE)
+    return jsonify({"total": len(data), "data": data})
+
+
+@app.route("/api/v1/kasus/<int:kasus_id>/verifikasi", methods=["POST"])
+def verifikasi_kasus_endpoint(kasus_id):
+    """Verifikasi status kasus oleh admin/kepala dinas + audit."""
+    user = punya_akses(["kepala_dinas", "admin"], izin="manage_data")
+    if not user:
+        return tolak_akses()
+
+    payload = request.get_json(silent=True) or {}
+    status = (payload.get("status_konfirmasi") or "").lower()
+    if status not in ["suspek", "probable", "konfirmasi"]:
+        return jsonify({
+            "success": False,
+            "error": "status_konfirmasi wajib: suspek | probable | konfirmasi"
+        }), 400
+
+    jumlah = payload.get("jumlah_terinfeksi")
+    catatan = payload.get("catatan")
+    before, after = (None, None)
+    if verifikasi_kasus:
+        before, after = verifikasi_kasus(
+            kasus_id, status,
+            int(jumlah) if jumlah is not None else None,
+            str(catatan) if catatan is not None else None,
+        )
+
+    if before is None:  # fallback cache
+        cached = next((c for c in _CASES_CACHE if c.get("id") == kasus_id), None)
+        if not cached:
+            return jsonify({"success": False, "error": f"Kasus {kasus_id} tidak ditemukan"}), 404
+        before = dict(cached)
+        after = dict(cached)
+        after["status_konfirmasi"] = status
+        if jumlah is not None:
+            after["jumlah_terinfeksi"] = int(jumlah)
+        if catatan is not None:
+            after["catatan"] = str(catatan)
+        cached.update(after)
+
+    catat_audit("VERIFIKASI_KASUS", {
+        "kasus_id": kasus_id,
+        "sebelum": before,
+        "sesudah": after,
+        "diverifikasi_oleh": user.get("username"),
+    })
     return jsonify({
-        "total": len(_CASES_CACHE),
-        "data": _CASES_CACHE
+        "success": True,
+        "message": "Status kasus berhasil diverifikasi",
+        "data": {"sebelum": before, "sesudah": after}
     })
 
 
@@ -466,6 +600,22 @@ def auth_login():
         "analis_data",
         "peternak"
     ]
+
+    # Cek pengguna di PostGIS; jika tidak ada, pakai mode demo peran
+    db_user = None
+    mode = "demo"
+    if ambil_pengguna:
+        db_user = ambil_pengguna(str(username))
+        if db_user:
+            mode = "database"
+            role = str(db_user.get("peran") or role).lower().strip()
+            unit_id = db_user.get("unit_id") or unit_id
+            nama = db_user.get("nama_lengkap") or str(username)
+        else:
+            nama = str(username).replace("_", " ").title()
+    else:
+        nama = str(username).replace("_", " ").title()
+
     if role not in roles_valid:
         return jsonify({
             "success": False,
@@ -473,16 +623,19 @@ def auth_login():
         }), 400
 
     user_info = {
+        "id": (db_user or {}).get("id"),
         "username": username,
         "role": role,
-        "nama": username.replace("_", " ").title(),
+        "nama": nama,
         "unit_id": unit_id,
+        "mode": mode,
         "permissions": ROLE_PERMISSIONS.get(role, [])
     }
     session["user"] = user_info
+    catat_audit("LOGIN", {"username": username, "role": role, "mode": mode})
     return jsonify({
         "success": True,
-        "message": f"Login berhasil sebagai {role}",
+        "message": f"Login berhasil sebagai {role} ({mode})",
         "user": user_info
     })
 
@@ -508,8 +661,197 @@ def auth_me():
 
 @app.route("/api/v1/auth/logout", methods=["POST"])
 def auth_logout():
+    catat_audit("LOGOUT", {"username": user_aktif().get("username")})
     session.clear()
     return jsonify({"success": True, "message": "Logout berhasil, session telah dihapus"})
+
+
+# =====================================================================
+# TAHAP 2 / NOMOR 3 - SIMULASI WHAT-IF & EKSPOR LAPORAN
+# =====================================================================
+
+@app.route("/api/v1/simulasi/what-if", methods=["POST"])
+def simulasi_what_if_endpoint():
+    """
+    Simulasi "what-if" tanpa menulis ke database.
+    Contoh body:
+      {"unit_id": "33.09.03", "periode": "2026-11",
+       "perubahan": {"cakupan_vaksin_pct": 20, "kasus_pmk": -10}}
+    """
+    user = punya_akses(["kepala_dinas", "admin", "analis_data", "petugas_puskeswan"])
+    if not user:
+        return tolak_akses()
+    if not (HAS_AI_MODULE and HAS_MCDM_MODULE):
+        return jsonify({"success": False, "error": "Modul AI/MCDM tidak tersedia"}), 503
+
+    payload = request.get_json(silent=True) or {}
+    unit_id = payload.get("unit_id")
+    periode = payload.get("periode")
+    perubahan = payload.get("perubahan") or payload.get("changes") or {}
+
+    if not unit_id or not periode:
+        return jsonify({"success": False, "error": "unit_id dan periode wajib diisi"}), 400
+    if not isinstance(perubahan, dict) or not perubahan:
+        return jsonify({"success": False, "error": "perubahan harus berisi minimal satu pasangan kolom: delta"}), 400
+
+    baris = cari_baris_dataset(unit_id, periode)
+    if not baris:
+        return jsonify({"success": False, "error": f"Data {unit_id} periode {periode} tidak ditemukan"}), 404
+
+    def ke_numeric(row):
+        out = {}
+        for k, v in row.items():
+            try:
+                out[k] = float(v)
+            except (ValueError, TypeError):
+                out[k] = v
+        return out
+
+    # Batas normalisasi SAW diambil dari seluruh kecamatan pada periode sama
+    referensi = []
+    if DATASET_PATH.exists():
+        with open(DATASET_PATH, mode="r", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if str(row.get("periode", "")).strip() == str(periode).strip():
+                    referensi.append(ke_numeric(row))
+
+    df_baris = pd.DataFrame([ke_numeric(baris)])
+    df_ref = pd.DataFrame(referensi) if referensi else df_baris
+    model, _ = get_ai_engine()
+    if model is None:
+        return jsonify({"success": False, "error": "Model AI belum tersedia"}), 503
+
+    alpha = float(payload.get("alpha", 0.6))
+    mode = str(payload.get("mode", "expected"))
+    hasil = mcdm.simulasi_what_if(
+        df_baris, model, FEATURE_COLS, perubahan,
+        alpha=alpha, mode=mode, reference=df_ref,
+    )
+
+    if hasil["kelas_berubah"]:
+        rekomendasi = (
+            f"Simulasi mengubah zona {hasil['sebelum']['kelas_zona']} menjadi "
+            f"{hasil['sesudah']['kelas_zona']}. "
+            + ("Pertimbangkan penyesuaian alokasi vaksin/intervensi."
+               if hasil["delta_skor_komposit"] < 0 else
+               "Perlu pengetatan pengawasan lalu lintas ternak.")
+        )
+    else:
+        rekomendasi = (
+            f"Zona tetap {hasil['sesudah']['kelas_zona']}; "
+            "perubahan belum cukup menggeser ambang kelas."
+        )
+
+    catat_audit("SIMULASI_WHATIF", {
+        "unit_id": unit_id,
+        "periode": periode,
+        "perubahan": perubahan,
+        "kelas_sebelum": hasil["sebelum"]["kelas_zona"],
+        "kelas_sesudah": hasil["sesudah"]["kelas_zona"],
+    })
+    return jsonify({
+        "success": True,
+        "unit_id": unit_id,
+        "periode": periode,
+        "alpha": alpha,
+        "mode": mode,
+        **hasil,
+        "rekomendasi": rekomendasi,
+    })
+
+
+def _baris_laporan(periode: str):
+    """Baris laporan ekspor: data Tahap 1 + kelas final + skor AI/XAI."""
+    pmk_data, source = load_pmk_data(periode)
+    rows = []
+    for key, rec in pmk_data.items():
+        if "." not in str(key):
+            continue
+        skor, kelas = finalisasi_kelas(rec, source)
+        ai = predict_and_explain(rec) if HAS_AI_MODULE else None
+        rows.append({
+            "periode": periode,
+            "unit_id": rec.get("kode_kec", key),
+            "kecamatan": rec.get("kecamatan", ""),
+            "populasi_sapi": rec.get("populasi_sapi", 0),
+            "kasus_pmk": rec.get("kasus_pmk", 0),
+            "cakupan_vaksin_pct": rec.get("cakupan_vaksin_pct", 0),
+            "skor_komposit": skor,
+            "kelas_zona": kelas,
+            "skor_ai": (ai or {}).get("risk_score", ""),
+            "probabilitas_ai": (ai or {}).get("probabilitas", ""),
+            "faktor_penjelas_xai": (ai or {}).get("xai_summary", rec.get("faktor_penjelas_xai", "")),
+            "sumber_data": source,
+        })
+    return rows
+
+
+def _unduh(konten, mimetype, nama_file):
+    return Response(
+        konten,
+        mimetype=mimetype,
+        headers={"Content-Disposition": f'attachment; filename="{nama_file}"'},
+    )
+
+
+def _izin_ekspor():
+    return punya_akses(["kepala_dinas", "admin", "analis_data"], izin="export_dataset")
+
+
+@app.route("/api/v1/ekspor/csv", methods=["GET"])
+def ekspor_csv():
+    user = _izin_ekspor()
+    if not user:
+        return tolak_akses()
+    periode = request.args.get("periode", "2026-11")
+    rows = _baris_laporan(periode)
+    if not rows:
+        return jsonify({"success": False, "error": "Tidak ada data untuk diekspor"}), 404
+
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=list(rows[0].keys()))
+    writer.writeheader()
+    writer.writerows(rows)
+    catat_audit("EKSPOR_CSV", {"periode": periode, "jumlah_baris": len(rows)})
+    return _unduh(buf.getvalue(), "text/csv", f"zonasi_pmk_{periode}.csv")
+
+
+@app.route("/api/v1/ekspor/excel", methods=["GET"])
+def ekspor_excel():
+    user = _izin_ekspor()
+    if not user:
+        return tolak_akses()
+    periode = request.args.get("periode", "2026-11")
+    rows = _baris_laporan(periode)
+    if not rows:
+        return jsonify({"success": False, "error": "Tidak ada data untuk diekspor"}), 404
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        pd.DataFrame(rows).to_excel(writer, index=False, sheet_name="Zonasi PMK")
+    catat_audit("EKSPOR_EXCEL", {"periode": periode, "jumlah_baris": len(rows)})
+    return _unduh(
+        buf.getvalue(),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        f"zonasi_pmk_{periode}.xlsx",
+    )
+
+
+@app.route("/api/v1/ekspor/geojson", methods=["GET"])
+def ekspor_geojson():
+    user = _izin_ekspor()
+    if not user:
+        return tolak_akses()
+    payload = get_zonasi_v1().get_json()
+    catat_audit("EKSPOR_GEOJSON", {
+        "periode": request.args.get("periode", "2026-11"),
+        "jumlah_fitur": len(payload.get("features", [])),
+    })
+    return _unduh(
+        json.dumps(payload, ensure_ascii=False),
+        "application/geo+json",
+        f"zonasi_pmk_{request.args.get('periode', '2026-11')}.geojson",
+    )
 
 
 if __name__ == "__main__":
