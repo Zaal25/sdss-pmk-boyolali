@@ -15,6 +15,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     summary: "/api/v1/summary",
     periode: "/api/v1/periode",
     kasus: "/api/v1/kasus",
+    rekomendasi: "/api/v1/rekomendasi",
     login: "/api/v1/auth/login",
     me: "/api/v1/auth/me",
     logout: "/api/v1/auth/logout",
@@ -266,7 +267,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     isLoading: false,
     periodeError: null,
     auth: null,
-    hasFitBounds: false
+    hasFitBounds: false,
+    recommendationToken: 0
   };
 
   // ========================================================
@@ -1044,20 +1046,176 @@ document.addEventListener("DOMContentLoaded", async () => {
   // ========================================================
   // 10. PANEL DETAIL & REKOMENDASI
   // ========================================================
-  function generateDSSRecommendation(zone, name) {
-    if (zone === "Sangat Tinggi") {
-      return `Prioritas 1 (Zona Merah): Aktifkan karantina lokal dan vaksinasi darurat Ring 1 di Kecamatan ${name}. Tutup sementara pasar hewan terdampak, hentikan lalu lintas sapi keluar-masuk, lakukan disinfeksi kandang komunal harian, dan gelar surveilans aktif harian bersama Puskeswan.`;
-    }
+  // Struktur kartu mengikuti Tabel 18 Cetak Biru (7 elemen).
+  const REKOMENDASI_ZONA = {
+    Rendah: [
+      "Pertahankan biosekuriti ketat pada pintu masuk kandang.",
+      "Lanjutkan surveilans rutin dan pelaporan dini gejala klinis.",
+      "Pertahankan jadwal vaksinasi sesuai program dinas.",
+      "Perbarui catatan populasi dan status kesehatan ternak secara berkala."
+    ],
+    Sedang: [
+      "Laksanakan vaksinasi penguat (booster) pada ternak rentan.",
+      "Perketat verifikasi SKKH dan pengawasan lalu lintas ternak.",
+      "Lakukan desinfeksi kandang komunal dan pembatasan kunjungan.",
+      "Tingkatkan surveilans serologis dan koordinasi dengan petugas lapangan."
+    ],
+    Tinggi: [
+      "Vaksinasi darurat 1.000 dosis dalam 2 minggu.",
+      "Pengawasan lalu lintas ternak di jalan masuk wilayah.",
+      "Desinfeksi kandang dan pembatasan kunjungan.",
+      "Surveilans aktif mingguan."
+    ],
+    "Sangat Tinggi": [
+      "Aktifkan karantina lokal dan vaksinasi darurat Ring 1.",
+      "Tutup sementara pasar hewan terdampak.",
+      "Hentikan lalu lintas sapi keluar-masuk dan periksa SKKH.",
+      "Disinfeksi kandang harian serta surveilans aktif harian bersama Puskeswan."
+    ]
+  };
 
-    if (zone === "Tinggi") {
-      return `Prioritas 2: Percepat vaksinasi darurat dan penguatan biosekuriti di Kecamatan ${name}. Batasi lalu lintas ternak, perketat pemeriksaan Surat Keterangan Kesehatan Hewan (SKKH), dan tingkatkan frekuensi pemantauan kasus aktif.`;
+  function normalizeRecommendationList(value, fallback) {
+    let items = [];
+    if (Array.isArray(value)) {
+      items = value;
+    } else if (typeof value === "string" && value.trim()) {
+      items = value.split(/\n|;\s*(?=\d|[a-z])/i);
     }
+    items = items
+      .map((item) => String(item ?? "").replace(/^\s*\d+[.)]\s*/, "").trim())
+      .filter(Boolean);
+    return items.length ? items : fallback;
+  }
 
-    if (zone === "Sedang") {
-      return `Prioritas 3 (Buffer Zone): Lanjutkan vaksinasi penguat (booster) dan surveilans serologis aktif di Kecamatan ${name}. Perketat verifikasi dokumen lalu lintas ternak serta koordinasi pelaporan dini dengan petugas lapangan.`;
+  function buildRecommendationCard(properties, backend = {}) {
+    const p = properties || {};
+    const rec = backend && typeof backend === "object" ? backend : {};
+    const zone = p._zone || normalizeZone(p.kelas_zona) || "Rendah";
+    const name = getUnitName(p);
+    const score = getScore(p);
+    const periode = p.periode || state.periode || "-";
+    const population = formatNumber(p.populasi_sapi ?? 0);
+    const vaccine = formatPercent(p.cakupan_vaksin_pct ?? 0);
+
+    const identitas =
+      rec.identitas_wilayah ||
+      `Kecamatan ${name}; populasi sapi ${population} ekor; cakupan vaksinasi ${vaccine}`;
+
+    const statusZona =
+      `Zona ${zone} (skor risiko komposit ${score.toFixed(2)} dari skala 0\u20131)` +
+      (rec.tren_zona ? `; ${rec.tren_zona}` : "");
+
+    const shapFactors = Array.isArray(p.shap_contributions)
+      ? p.shap_contributions
+          .slice(0, 3)
+          .map((item) => item?.label ?? item?.feature ?? item?.fitur)
+          .filter(Boolean)
+      : [];
+    const faktorDominan =
+      rec.faktor_dominan ||
+      (shapFactors.length
+        ? shapFactors.join(", ")
+        : p.faktor_penjelas_xai || "Belum tersedia untuk wilayah ini.");
+
+    const prioritas = normalizeRecommendationList(
+      rec.rekomendasi_prioritas,
+      REKOMENDASI_ZONA[zone] || REKOMENDASI_ZONA.Rendah
+    );
+    const prioritasHtml = `<ol class="rec-list">${prioritas
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join("")}</ol>`;
+
+    const dasarAturan =
+      rec.dasar_aturan ||
+      "SOP pengendalian PMK Dinas; ketentuan zona risiko dan lalu lintas ternak; bobot kriteria hasil AHP." +
+        (state.metadata?.metode_zonasi ? ` Metode zonasi: ${state.metadata.metode_zonasi}.` : "");
+
+    const probRaw =
+      rec.probabilitas ?? p.ai_probabilitas ?? p.probabilitas_model ?? score;
+    const probabilitas = Number(probRaw);
+    const probabilityText = Number.isFinite(probabilitas)
+      ? probabilitas.toFixed(2)
+      : String(probRaw ?? "-");
+    const interval = rec.interval_kepercayaan || p.interval_kepercayaan;
+    const kualitas = rec.kualitas_data ?? p.kualitas_data_pct;
+    const kualitasText =
+      kualitas == null
+        ? null
+        : typeof kualitas === "string" && kualitas.includes("%")
+          ? kualitas
+          : formatPercent(kualitas);
+    const ketidakpastian =
+      `Probabilitas model ${probabilityText}` +
+      (interval ? ` (interval kepercayaan ${interval})` : "") +
+      (kualitasText ? `; kualitas data ${kualitasText}` : "; kualitas data belum tersedia");
+
+    const updated = rec.tanggal_pembaruan || periode;
+    const version = rec.versi_model || state.metadata?.versi_model || "-";
+    const tindakLanjut =
+      rec.status_tindak_lanjut ||
+      p.status_tindak_lanjut ||
+      "Belum ada tindak lanjut tercatat";
+
+    return `
+      <div class="rec-card">
+        <section class="rec-section">
+          <div class="rec-label">Identitas Wilayah</div>
+          <div class="rec-value">${escapeHtml(identitas)}</div>
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Status Zona</div>
+          <div class="rec-value">${escapeHtml(statusZona)}</div>
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Faktor Dominan (SHAP)</div>
+          <div class="rec-value">${escapeHtml(faktorDominan)}</div>
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Rekomendasi Prioritas</div>
+          ${prioritasHtml}
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Dasar Aturan</div>
+          <div class="rec-value">${escapeHtml(dasarAturan)}</div>
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Ketidakpastian</div>
+          <div class="rec-value">${escapeHtml(ketidakpastian)}</div>
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Riwayat &amp; Tindak Lanjut</div>
+          <div class="rec-value">
+            Pembaruan terakhir: ${escapeHtml(updated)} &bull; Versi model: ${escapeHtml(version)} &bull; ${escapeHtml(tindakLanjut)}
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
+  async function renderRecommendationCard(properties) {
+    const container = document.getElementById("detail-dss");
+    if (!container) return;
+
+    const token = ++state.recommendationToken;
+    // Tampilkan versi lokal lebih dulu agar kartu tidak kosong saat API lambat.
+    container.innerHTML = buildRecommendationCard(properties);
+
+    const unitId = properties?.unit_id ?? properties?._unitKey;
+    if (!unitId) return;
+
+    try {
+      const query = new URLSearchParams({ unit_id: String(unitId) });
+      if (properties.periode || state.periode) {
+        query.set("periode", String(properties.periode || state.periode));
+      }
+      const data = await fetchJSON(`${API.rekomendasi}?${query.toString()}`);
+      if (token !== state.recommendationToken) return;
+      const rec = data.rekomendasi ?? data.data ?? data;
+      container.innerHTML = buildRecommendationCard(properties, rec);
+    } catch (error) {
+      // Endpoint belum tersedia: generator lokal sudah cukup untuk Tahap 2.
+      console.debug("[SDSS] Rekomendasi backend belum tersedia, memakai generator lokal.");
     }
-
-    return `Wilayah Terkendali: Pertahankan status zona hijau di Kecamatan ${name} melalui biosekuriti ketat pada pintu masuk peternakan, pemantauan berkala, dan pelaporan dini gejala klinis melalui iSIKHNAS.`;
   }
 
   function renderShapChips(contributions) {
@@ -1158,7 +1316,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     renderShapChips(properties.shap_contributions);
 
-    document.getElementById("detail-dss").textContent = generateDSSRecommendation(zone, name);
+    renderRecommendationCard(properties);
 
     const selectElement = document.getElementById("kecamatan-select");
     if (selectElement && unitKey) {

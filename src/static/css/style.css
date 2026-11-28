@@ -885,6 +885,52 @@ body {
   color: #0f172a;
 }
 
+/* Tabel 18: structured recommendation card */
+.rec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rec-section {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid #dcfce7;
+}
+
+.rec-label {
+  margin-bottom: 3px;
+  color: var(--gov-emerald);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.rec-value {
+  color: var(--text-main);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.rec-list {
+  margin: 2px 0 0 0;
+  padding-left: 18px;
+  color: var(--text-main);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.rec-list li {
+  margin-bottom: 3px;
+}
+
+.rec-list li::marker {
+  color: var(--gov-emerald);
+  font-weight: 700;
+}
+
 /* Tab 2: Ranking Table Scroll */
 .ranking-table-scroll {
   max-height: calc(100vh - 290px);
