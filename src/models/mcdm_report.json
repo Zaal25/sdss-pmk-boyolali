@@ -1,0 +1,84 @@
+{
+  "versi": "v2.0.0-mcdm",
+  "tanggal": "2026-11-28T15:13:45",
+  "data_source": "D:\\TA\\PMK\\sdss-pmk-boyolali\\data\\processed\\data_pmk_boyolali_multi_periode.csv",
+  "jumlah_baris": 792,
+  "distribusi_zona": {
+    "Rendah": 374,
+    "Sedang": 359,
+    "Tinggi": 48,
+    "Sangat Tinggi": 11
+  },
+  "jumlah_override_aktif": 7,
+  "rumus": "Z(i) = alpha * P(i) + (1 - alpha) * S(i)",
+  "alpha": 0.6,
+  "mode_P": "expected",
+  "ahp": {
+    "bobot": {
+      "kasus_pmk": 0.413047,
+      "kepadatan_ternak_km2": 0.206524,
+      "neighbour_lag_kasus": 0.14095,
+      "cakupan_vaksin_pct": 0.14095,
+      "jarak_pasar_hewan_km": 0.098529
+    },
+    "metode": "geometric mean (Saaty)",
+    "lambda_max": 5.002215,
+    "CI": 0.000554,
+    "CR": 0.000495,
+    "konsisten": true
+  },
+  "saw": {
+    "kriteria": [
+      {
+        "kolom": "kasus_pmk",
+        "jenis": "benefit",
+        "label": "Riwayat kasus PMK"
+      },
+      {
+        "kolom": "kepadatan_ternak_km2",
+        "jenis": "benefit",
+        "label": "Kepadatan ternak"
+      },
+      {
+        "kolom": "neighbour_lag_kasus",
+        "jenis": "benefit",
+        "label": "Kasus kecamatan tetangga"
+      },
+      {
+        "kolom": "cakupan_vaksin_pct",
+        "jenis": "cost",
+        "label": "Cakupan vaksinasi"
+      },
+      {
+        "kolom": "jarak_pasar_hewan_km",
+        "jenis": "cost",
+        "label": "Jarak ke pasar hewan"
+      }
+    ],
+    "normalisasi": "min-max per scope data; benefit=(x-min)/(max-min), cost=(max-x)/(max-min)"
+  },
+  "batas_zona": {
+    "Rendah": [
+      0.0,
+      0.25
+    ],
+    "Sedang": [
+      0.25,
+      0.5
+    ],
+    "Tinggi": [
+      0.5,
+      0.75
+    ],
+    "Sangat Tinggi": [
+      0.75,
+      1.0
+    ]
+  },
+  "override": [
+    "kasus >= 35 -> Sangat Tinggi",
+    "status konfirmasi DAN kasus >= 15 -> minimal Tinggi",
+    "kasus >= 18 -> minimal Tinggi",
+    "override hanya menaikkan kelas (max dengan kelas dari Z)"
+  ]
+}
