@@ -5,6 +5,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from flask import Flask, Response, jsonify, render_template, request, session
 
@@ -15,15 +16,19 @@ if str(SRC_DIR) not in sys.path:
 
 try:
     from database import (
-        ambil_kasus, ambil_pengguna, catat_log_audit,
+        ambil_kasus, ambil_kasus_unit_periode, ambil_kriteria,
+        ambil_pengguna, ambil_semua_pengguna, catat_log_audit,
         fetch_pmk_records, fetch_zonasi_geojson_postgis, init_database,
-        simpan_kasus, verifikasi_kasus,
+        simpan_kasus, simpan_kriteria_bobot, simpan_pengguna_batch,
+        verifikasi_kasus,
     )
     HAS_DB_MODULE = True
 except ImportError:
     HAS_DB_MODULE = False
     ambil_kasus = ambil_pengguna = catat_log_audit = None
     simpan_kasus = verifikasi_kasus = None
+    ambil_kasus_unit_periode = ambil_kriteria = ambil_semua_pengguna = None
+    simpan_kriteria_bobot = simpan_pengguna_batch = None
 
 try:
     from models.predict import FEATURE_COLS, get_ai_engine, predict_and_explain
@@ -34,10 +39,27 @@ except ImportError:
     FEATURE_COLS = []
 
 try:
+    from models.predict import (
+        global_xai_ringkas, info_model_ringkas, interval_probabilitas,
+    )
+except ImportError:
+    global_xai_ringkas = info_model_ringkas = interval_probabilitas = None
+
+try:
     import mcdm
     HAS_MCDM_MODULE = True
 except ImportError:
     HAS_MCDM_MODULE = False
+
+try:
+    from rekomendasi import (
+        DASAR_ATURAN, butir_rekomendasi, format_faktor_dominan,
+        format_identitas_wilayah, format_tren_zona, kualitas_data,
+        status_tindak_lanjut,
+    )
+    HAS_REKOMENDASI_MODULE = True
+except ImportError:
+    HAS_REKOMENDASI_MODULE = False
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = "sdss_pmk_boyolali_secret_key"
@@ -723,9 +745,17 @@ def simulasi_what_if_endpoint():
 
     alpha = float(payload.get("alpha", 0.6))
     mode = str(payload.get("mode", "expected"))
+
+    # Bobot kriteria dari tabel `kriteria` (diubah admin via PUT /kriteria).
+    bobot_kriteria = None
+    if ambil_kriteria:
+        bobot_kriteria = {
+            k["kolom"]: k["bobot"] for k in ambil_kriteria() if k.get("kolom")
+        }
+
     hasil = mcdm.simulasi_what_if(
         df_baris, model, FEATURE_COLS, perubahan,
-        alpha=alpha, mode=mode, reference=df_ref,
+        alpha=alpha, mode=mode, reference=df_ref, bobot=bobot_kriteria,
     )
 
     if hasil["kelas_berubah"]:
@@ -852,6 +882,385 @@ def ekspor_geojson():
         "application/geo+json",
         f"zonasi_pmk_{request.args.get('periode', '2026-11')}.geojson",
     )
+
+
+# =====================================================================
+# TAHAP 2 LANJUTAN - REKOMENDASI, PENGGUNA, KRITERIA & MODEL INFO/XAI
+# =====================================================================
+
+def daftar_periode_dataset():
+    """Daftar periode YYYY-MM yang tersedia, terurut menaik."""
+    periodes = []
+    if DATASET_PATH.exists():
+        with open(DATASET_PATH, mode="r", encoding="utf-8") as f:
+            periodes = sorted({
+                row["periode"].strip()
+                for row in csv.DictReader(f)
+                if row.get("periode", "").strip()
+            })
+    if not periodes:
+        periodes = [
+            f"{th}-{bl:02d}"
+            for th in range(2024, 2027)
+            for bl in range(1, 13)
+        ]
+    return periodes
+
+
+def cr_bawaan():
+    """CR AHP bawaan (tidak dihitung ulang saat admin mengubah bobot)."""
+    laporan = BASE_DIR / "src" / "models" / "mcdm_report.json"
+    if laporan.exists():
+        try:
+            with open(laporan, mode="r", encoding="utf-8") as f:
+                return float(json.load(f)["ahp"]["CR"])
+        except Exception:
+            pass
+    try:
+        return float(mcdm.ahp_weights()[1]["CR"])
+    except Exception:
+        return 0.000495
+
+
+def bobot_ahp_bawaan():
+    laporan = BASE_DIR / "src" / "models" / "mcdm_report.json"
+    try:
+        with open(laporan, mode="r", encoding="utf-8") as f:
+            return json.load(f)["ahp"]["bobot"]
+    except Exception:
+        try:
+            return {
+                k: float(v) for k, v in mcdm.ahp_weights()[1]["bobot"].items()
+            }
+        except Exception:
+            return {}
+
+
+def kriteria_payload():
+    data = ambil_kriteria() if ambil_kriteria else []
+    total = round(sum(float(k.get("bobot") or 0) for k in data), 6)
+    return {
+        "data": data,
+        "total_bobot": total,
+        "cr": cr_bawaan(),
+        "keterangan": (
+            "Penyesuaian bobot berbasis AHP (geometric mean); "
+            "CR bawaan tidak dihitung ulang."
+        ),
+    }
+
+
+def model_info_fallback():
+    path = BASE_DIR / "src" / "models" / "evaluation_metrics.json"
+    try:
+        with open(path, mode="r", encoding="utf-8") as f:
+            meta = json.load(f)
+        best = meta.get("best_model") or {}
+        return {
+            "versi": best.get("versi") or meta.get("versi") or "v2.0.0",
+            "versi_model": best.get("versi") or meta.get("versi") or "v2.0.0",
+            "algoritma": best.get("algoritma", "Model AI"),
+            "kode": best.get("kode"),
+            "tanggal": meta.get("tanggal"),
+            "metrik": next(
+                (
+                    {k: m.get(k) for k in (
+                        "akurasi", "f1_macro", "auc_roc", "cohen_kappa",
+                        "brier_score", "morans_i",
+                    )}
+                    for m in meta.get("model_comparison", [])
+                    if m.get("kode") == best.get("kode")
+                ),
+                {},
+            ),
+            "perbandingan_model": meta.get("model_comparison", []),
+            "spatial_cv": meta.get("spatial_cv", {}),
+            "kelas": list(ZONA_4),
+            "fitur": meta.get("features", []),
+            "feature_labels": meta.get("feature_labels", {}),
+            "real_data": bool(meta.get("real_data", False)),
+            "data_source": meta.get("data_source"),
+            "catatan": meta.get("catatan", ""),
+            "registry_status": meta.get("registry_status"),
+            "shap": meta.get("shap", {}),
+        }
+    except Exception:
+        return {"versi": "v2.0.0", "versi_model": "v2.0.0", "metrik": {}}
+
+
+@app.route("/api/v1/rekomendasi", methods=["GET"])
+def get_rekomendasi_v1():
+    """Rekomendasi intervensi satu kecamatan (kontrak frontend Rijal)."""
+    unit_id = request.args.get("unit_id", "").strip()
+    periode = request.args.get("periode", "").strip()
+    if not unit_id or not periode:
+        return jsonify({
+            "success": False, "error": "unit_id dan periode wajib diisi"
+        }), 400
+    if not HAS_REKOMENDASI_MODULE:
+        return jsonify({
+            "success": False, "error": "Modul rekomendasi tidak tersedia"
+        }), 503
+
+    baris = cari_baris_dataset(unit_id, periode)
+    pmk_data, source = load_pmk_data(periode)
+    matched = pmk_data.get(unit_id) or pmk_data.get(unit_id.lower())
+    if matched is None:
+        for key, rec in pmk_data.items():
+            if "." in str(key) and str(rec.get("kecamatan", "")).strip().lower() == unit_id.lower():
+                matched = rec
+                break
+    if matched is None and baris is None:
+        return jsonify({
+            "success": False,
+            "error": f"Data {unit_id} periode {periode} tidak ditemukan",
+        }), 404
+
+    rec = dict(matched or baris or {})
+    if baris:
+        for k, v in baris.items():
+            if rec.get(k) in (None, "", 0) and v not in (None, ""):
+                rec[k] = v
+        if not dari_postgres(source):
+            try:
+                rec["risk_score"] = float(baris.get("skor_komposit") or 0)
+            except (ValueError, TypeError):
+                pass
+            rec["risk_level"] = baris.get("kelas_zona") or rec.get("risk_level")
+
+    nama = rec.get("kecamatan") or (baris or {}).get("kecamatan") or unit_id
+    _, kelas = finalisasi_kelas(rec, source)
+    if kelas not in ZONA_4 and baris:
+        kelas = baris.get("kelas_zona") or "Rendah"
+
+    # Prediksi AI + SHAP untuk faktor dominan & probabilitas
+    payload_ai = {**rec, "unit_id": unit_id, "periode": periode}
+    ai = None
+    if HAS_AI_MODULE and predict_and_explain:
+        try:
+            ai = predict_and_explain(payload_ai)
+        except Exception as exc:
+            print(f"[WARNING] Prediksi rekomendasi gagal: {exc}")
+
+    skor, _ = finalisasi_kelas(rec, source)
+    probabilitas = float((ai or {}).get("probabilitas", skor) or 0.0)
+    kontribusi = (ai or {}).get("shap_contributions") or []
+
+    label_fitur = {}
+    try:
+        from models.predict import FEATURE_LABELS
+        label_fitur = FEATURE_LABELS
+    except ImportError:
+        pass
+
+    # CI 95% probabilitas model: bootstrap deterministik, fallback Brier/SE
+    ci = None
+    if interval_probabilitas and ai and ai.get("kelas") in ZONA_4:
+        try:
+            ci = interval_probabilitas(payload_ai, ZONA_4.index(ai["kelas"]))
+        except Exception:
+            ci = None
+    if not ci:
+        brier = 0.1173
+        if info_model_ringkas:
+            try:
+                metrik = (info_model_ringkas() or {}).get("metrik") or {}
+                brier = float(metrik.get("brier_score") or brier)
+            except Exception:
+                pass
+        se = np.sqrt(max(brier, 0.0)) / np.sqrt(22.0)
+        rendah = max(0.0, probabilitas - 1.96 * se)
+        tinggi = min(1.0, probabilitas + 1.96 * se)
+        ci = f"{rendah:.2f}\u2013{tinggi:.2f}"
+
+    # Tren zona dibanding bulan sebelumnya
+    periodes = daftar_periode_dataset()
+    try:
+        idx = periodes.index(periode)
+    except ValueError:
+        idx = len(periodes) - 1
+    sebelumnya = periodes[idx - 1] if idx > 0 else None
+    baris_sebelum = cari_baris_dataset(unit_id, sebelumnya) if sebelumnya else None
+    kelas_sebelum = (baris_sebelum or {}).get("kelas_zona")
+
+    # Status tindak lanjut dari tabel kasus (fallback: dataset)
+    kasus_info = None
+    if ambil_kasus_unit_periode:
+        kasus_info = ambil_kasus_unit_periode(unit_id, periode)
+    jumlah_kasus = 0
+    ada_konfirmasi = False
+    if kasus_info and kasus_info.get("jumlah_baris"):
+        jumlah_kasus = int(kasus_info.get("jumlah_kasus") or 0)
+        ada_konfirmasi = bool(kasus_info.get("ada_konfirmasi"))
+    else:
+        baris_kasus = []
+        if DATASET_PATH.exists():
+            with open(DATASET_PATH, mode="r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    if (str(row.get("unit_id", "")).strip() == unit_id
+                            and str(row.get("periode", "")).strip() == periode):
+                        baris_kasus.append(row)
+        jumlah_kasus = sum(int(r.get("jumlah_terinfeksi") or 0) for r in baris_kasus)
+        ada_konfirmasi = any(
+            str(r.get("status_konfirmasi", "")).strip().lower() == "konfirmasi"
+            for r in baris_kasus
+        )
+
+    versi_model = "v2.0.0-logreg"
+    if info_model_ringkas:
+        try:
+            versi_model = (info_model_ringkas() or {}).get("versi_model") or versi_model
+        except Exception:
+            pass
+
+    return jsonify({
+        "identitas_wilayah": format_identitas_wilayah(
+            nama,
+            rec.get("populasi_sapi") or (baris or {}).get("populasi_sapi"),
+            rec.get("cakupan_vaksin_pct") or (baris or {}).get("cakupan_vaksin_pct"),
+        ),
+        "tren_zona": format_tren_zona(kelas, kelas_sebelum),
+        "faktor_dominan": format_faktor_dominan(
+            kontribusi, bobot_ahp_bawaan(), label_fitur
+        ),
+        "rekomendasi_prioritas": butir_rekomendasi(kelas),
+        "dasar_aturan": DASAR_ATURAN,
+        "probabilitas": round(probabilitas, 2),
+        "interval_kepercayaan": ci,
+        "kualitas_data": kualitas_data(baris or rec),
+        "tanggal_pembaruan": periode,
+        "versi_model": versi_model,
+        "status_tindak_lanjut": status_tindak_lanjut(jumlah_kasus, ada_konfirmasi),
+    })
+
+
+@app.route("/api/v1/pengguna", methods=["GET", "PUT"])
+def manage_pengguna_v1():
+    """Manajemen pengguna (admin only). PUT terima { data: [...] }."""
+    user = punya_akses(["admin"])
+    if not user:
+        return tolak_akses()
+
+    if request.method == "PUT":
+        payload = request.get_json(silent=True) or {}
+        data = payload.get("data")
+        if not isinstance(data, list):
+            return jsonify({
+                "success": False,
+                "error": "Body harus berupa { data: [...] }",
+            }), 400
+
+        roles_valid = sorted(ROLE_PERMISSIONS.keys())
+        bersih = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            username = str(item.get("username") or "").strip()
+            role = str(item.get("role") or "").strip().lower()
+            if not username or role not in ROLE_PERMISSIONS:
+                return jsonify({
+                    "success": False,
+                    "error": (
+                        "Username wajib dan role harus salah satu dari: "
+                        + ", ".join(roles_valid)
+                    ),
+                }), 400
+            bersih.append(item)
+
+        if not (ambil_semua_pengguna and simpan_pengguna_batch):
+            return jsonify({
+                "success": False, "error": "Modul database tidak tersedia"
+            }), 503
+
+        hasil = simpan_pengguna_batch(bersih, user.get("username"))
+        catat_audit("UPDATE_PENGGUNA", {
+            "jumlah_dikirim": len(bersih),
+            "jumlah_tersimpan": len(hasil or []),
+            "oleh": user.get("username"),
+        })
+        return jsonify({
+            "success": True,
+            "total": len(hasil or []),
+            "data": hasil or [],
+        })
+
+    data = ambil_semua_pengguna() if ambil_semua_pengguna else []
+    return jsonify({"total": len(data), "data": data})
+
+
+@app.route("/api/v1/kriteria", methods=["GET", "PUT"])
+def manage_kriteria_v1():
+    """Bobot kriteria AHP/SAW (admin only). PUT terima { bobot: {C1: ...} }."""
+    user = punya_akses(["admin"])
+    if not user:
+        return tolak_akses()
+
+    if request.method == "PUT":
+        payload = request.get_json(silent=True) or {}
+        bobot = payload.get("bobot")
+        if not isinstance(bobot, dict):
+            return jsonify({
+                "success": False,
+                "error": "Body harus berupa { bobot: { C1: 0.41, ... } }",
+            }), 400
+        if not (mcdm and ambil_kriteria and simpan_kriteria_bobot):
+            return jsonify({
+                "success": False, "error": "Modul kriteria tidak tersedia"
+            }), 503
+
+        norm = mcdm.normalisasi_bobot(bobot)
+        if not norm:
+            return jsonify({
+                "success": False,
+                "error": "Tidak ada bobot yang dikenali (pakai C1..C5 atau nama kolom)",
+            }), 400
+
+        gabung = {
+            k["kolom"]: float(k.get("bobot") or 0)
+            for k in ambil_kriteria()
+            if k.get("kolom")
+        }
+        gabung.update(norm)
+        total = round(sum(gabung.values()), 6)
+        if abs(total - 1.0) > 0.01:
+            return jsonify({
+                "success": False,
+                "error": f"Jumlah bobot harus 1.0 (diterima {total})",
+            }), 400
+
+        simpan_kriteria_bobot(norm)
+        catat_audit("UPDATE_KRITERIA", {
+            "bobot": norm, "total_bobot": total, "oleh": user.get("username")
+        })
+        respons = kriteria_payload()
+        respons["success"] = True
+        return jsonify(respons)
+
+    return jsonify(kriteria_payload())
+
+
+@app.route("/api/v1/model/info", methods=["GET"])
+def model_info_v1():
+    """Informasi model aktif (analis_data / admin)."""
+    user = punya_akses(["analis_data", "admin"])
+    if not user:
+        return tolak_akses()
+    if info_model_ringkas:
+        return jsonify(info_model_ringkas())
+    return jsonify(model_info_fallback())
+
+
+@app.route("/api/v1/model/xai/global", methods=["GET"])
+def model_xai_global_v1():
+    """Kontribusi fitur global (analis_data / admin)."""
+    user = punya_akses(["analis_data", "admin"])
+    if not user:
+        return tolak_akses()
+    if not global_xai_ringkas:
+        return jsonify({
+            "success": False, "error": "Modul XAI global tidak tersedia"
+        }), 503
+    return jsonify(global_xai_ringkas())
 
 
 if __name__ == "__main__":

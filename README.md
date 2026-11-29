@@ -82,6 +82,20 @@ Contoh simulasi:
 ```
 `perubahan` adalah **delta** terhadap nilai saat ini; respons berisi skor & kelas sebelum/sesudah beserta rekomendasi (tidak disimpan ke DB).
 
+### Endpoint Tahap 2 lanjutan (integrasi frontend Rijal)
+
+| Method | Endpoint | Hak akses |
+|---|---|---|
+| GET | `/api/v1/rekomendasi?unit_id=&periode=` | publik |
+| GET/PUT | `/api/v1/pengguna` | admin (403 selain admin) |
+| GET/PUT | `/api/v1/kriteria` | admin (403 selain admin) |
+| GET | `/api/v1/model/info` | `analis_data`, `admin` |
+| GET | `/api/v1/model/xai/global` | `analis_data`, `admin` |
+
+- `PUT /api/v1/pengguna` terima `{ data: [{ id, username, nama, role, unit_id }] }`. Upsert by id/username, password lama dipertahankan, user baru mendapat password default; yang tidak ada di list dinonaktifkan kecuali admin yang sedang login.
+- `PUT /api/v1/kriteria` terima `{ bobot: { C1: ..., C2: ..., C3: ..., C4: ..., C5: ... } }` dengan total `1.0`. CR bawaan `0.000495` dikembalikan apa adanya (tidak dihitung ulang). Bobot ini dipakai oleh `/api/v1/simulasi/what-if`; `/api/v1/zonasi` belum dihitung ulang.
+- `GET /api/v1/rekomendasi` mengembalikan field flat: `identitas_wilayah`, `tren_zona`, `faktor_dominan`, `rekomendasi_prioritas[]`, `dasar_aturan`, `probabilitas`, `interval_kepercayaan`, `kualitas_data`, `tanggal_pembaruan`, `versi_model`, `status_tindak_lanjut`.
+
 ### Cara menjalankan
 
 ```bash

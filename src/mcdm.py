@@ -28,6 +28,43 @@ KRITERIA = [
     ("jarak_pasar_hewan_km", "cost", "Jarak ke pasar hewan"),
 ]
 
+# Kode yang dipakai frontend admin: C1..C5 mengikuti urutan matriks AHP.
+KODE_KRITERIA = {f"C{i + 1}": col for i, (col, _, _) in enumerate(KRITERIA)}
+KOLOM_KRITERIA = tuple(col for col, _, _ in KRITERIA)
+
+
+def normalisasi_bobot(bobot: Dict) -> Dict[str, float]:
+    """
+    Terima bobot dari frontend berupa {C1: 0.41, ...} maupun
+    {kasus_pmk: 0.41, ...} dan kembalikan {kolom: float}.
+    Kunci yang tidak dikenal diabaikan.
+    """
+    hasil = {}
+    for kunci, nilai in (bobot or {}).items():
+        kunci = str(kunci).strip()
+        kolom = KODE_KRITERIA.get(kunci.upper()) or kunci
+        if kolom not in KOLOM_KRITERIA:
+            continue
+        try:
+            hasil[kolom] = float(nilai)
+        except (ValueError, TypeError):
+            continue
+    return hasil
+
+
+def array_bobot(bobot: Dict = None, matrix: np.ndarray = None) -> np.ndarray:
+    """Ubah bobot (C1..C5 atau nama kolom) jadi array urutan KRITERIA."""
+    if matrix is None:
+        matrix = AHP_MATRIX
+    default, _ = ahp_weights(matrix)
+    if not bobot:
+        return default
+    norm = normalisasi_bobot(bobot)
+    return np.array(
+        [norm.get(kolom, default[i]) for i, kolom in enumerate(KOLOM_KRITERIA)],
+        dtype=float,
+    )
+
 # Matriks perbandingan berpasangan AHP (skala Saaty 1-9).
 # Urutan: kasus, kepadatan, neighbour lag, vaksinasi, jarak pasar.
 AHP_MATRIX = np.array([
@@ -233,14 +270,18 @@ def simulasi_what_if(
     mode: str = "expected",
     reference: pd.DataFrame = None,
     matrix: np.ndarray = AHP_MATRIX,
+    bobot: Dict = None,
 ) -> Dict:
     """
     Simulasi what-if untuk SATU kecamatan tanpa menyimpan ke database.
 
     `perubahan` berupa DELTA pada kolom, mis. {"cakupan_vaksin_pct": 20,
     "kasus_pmk": -10}. Batas normalisasi SAW memakai `reference` (periode yang sama).
+
+    `bobot` opsional dari tabel `kriteria` ({C1..C5} atau nama kolom). Kalau tidak
+    diberikan, bobot AHP bawaan yang dipakai.
     """
-    weights, _ = ahp_weights(matrix)
+    weights = array_bobot(bobot, matrix)
 
     P0 = ai_score(baris, model, feature_cols, mode)[0]
     skor_pakar_0, _ = saw_score(baris, weights, reference)

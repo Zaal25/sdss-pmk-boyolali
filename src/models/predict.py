@@ -64,23 +64,27 @@ _cached_model = None
 _cached_explainer = None
 _cached_metadata: Dict[str, Any] = {}
 _cached_dataframe = None
+_cached_global_xai = None
+_explainer_load_failed = False
 
 
 def get_ai_engine():
     """Muat model, explainer, dan metadata sekali saja (cache)."""
-    global _cached_model, _cached_explainer, _cached_metadata
+    global _cached_model, _cached_explainer, _cached_metadata, _explainer_load_failed
     if _cached_model is None and MODEL_FILE.exists():
         try:
             _cached_model = joblib.load(MODEL_FILE)
         except Exception as exc:
             print(f"[WARNING] Gagal memuat model AI: {exc}")
             _cached_model = None
-    if _cached_explainer is None and EXPLAINER_FILE.exists():
+    if (_cached_explainer is None and EXPLAINER_FILE.exists()
+            and not _explainer_load_failed):
         try:
             _cached_explainer = joblib.load(EXPLAINER_FILE)
         except Exception as exc:
             print(f"[WARNING] Gagal memuat SHAP explainer: {exc}")
             _cached_explainer = None
+            _explainer_load_failed = True
     if not _cached_metadata and METRICS_FILE.exists():
         try:
             with open(METRICS_FILE, encoding="utf-8") as f:
@@ -267,6 +271,189 @@ def predict_and_explain(feature_dict: Dict[str, Any]):
         "shap_contributions": contributions,
         "xai_summary": xai_summary,
     }
+
+
+def interval_probabilitas(feature_dict: Dict[str, Any], class_index: int,
+                          n_sample: int = 200) -> str:
+    """
+    Interval kepercayaan 95% untuk probabilitas model, dikembalikan sebagai
+    string "0.69–0.87" (en dash). Bootstrap deterministik (seed=42) pada fitur:
+    tiap fitur diganggu gaussian 10% standar deviasi dataset periode tersebut.
+    """
+    model, _ = get_ai_engine()
+    if model is None or not hasattr(model, "predict_proba"):
+        return None
+
+    dasar = {
+        c: float((feature_dict or {}).get(c, 0) or 0) for c in FEATURE_COLS
+    }
+    df = _get_dataframe()
+    std = {}
+    if df is not None:
+        for c in FEATURE_COLS:
+            try:
+                std[c] = float(df[c].astype(float).std()) or 0.0
+            except (ValueError, TypeError, KeyError):
+                std[c] = 0.0
+
+    rng = np.random.default_rng(42)
+    baris = []
+    for _ in range(int(n_sample)):
+        row = {}
+        for c in FEATURE_COLS:
+            sigma = max(std.get(c, 0.0) * 0.10, abs(dasar[c]) * 0.02, 1e-6)
+            row[c] = dasar[c] + rng.normal(0.0, sigma)
+        baris.append(row)
+
+    try:
+        X = pd.DataFrame(baris, columns=FEATURE_COLS)
+        proba = np.asarray(model.predict_proba(X), dtype=float)
+        classes = [int(c) for c in model.classes_]
+        if class_index in classes:
+            vals = proba[:, classes.index(class_index)]
+        else:
+            vals = proba.max(axis=1)
+        rendah, tinggi = np.percentile(vals, [2.5, 97.5])
+        return f"{max(0.0, float(rendah)):.2f}\u2013{min(1.0, float(tinggi)):.2f}"
+    except Exception as exc:
+        print(f"[WARNING] Gagal bootstrap interval kepercayaan: {exc}")
+        return None
+
+
+def info_model_ringkas() -> Dict[str, Any]:
+    """Ringkasan model aktif untuk GET /api/v1/model/info."""
+    get_ai_engine()
+    meta = dict(_cached_metadata or {})
+    best = dict(meta.get("best_model") or {})
+    kode = best.get("kode")
+    metrik = {}
+    for m in meta.get("model_comparison") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("kode") == kode or m.get("algoritma") == best.get("algoritma"):
+            metrik = {
+                k: m.get(k)
+                for k in (
+                    "akurasi", "f1_macro", "auc_roc", "cohen_kappa",
+                    "brier_score", "morans_i",
+                )
+            }
+            break
+
+    versi = best.get("versi") or meta.get("versi") or "v2.0.0"
+    return {
+        "versi": versi,
+        "versi_model": versi,
+        "algoritma": best.get("algoritma", "Model AI"),
+        "kode": kode,
+        "tanggal": meta.get("tanggal"),
+        "metrik": metrik,
+        "perbandingan_model": meta.get("model_comparison", []),
+        "spatial_cv": meta.get("spatial_cv", {}),
+        "kelas": list(KELAS),
+        "fitur": list(FEATURE_COLS),
+        "feature_labels": dict(FEATURE_LABELS),
+        "real_data": bool(meta.get("real_data", False)),
+        "data_source": meta.get("data_source"),
+        "catatan": meta.get("catatan", ""),
+        "registry_status": meta.get("registry_status"),
+        "shap": meta.get("shap", {}),
+    }
+
+
+def _shap_global_vector(sv, n_features: int):
+    """Rata-rata |SHAP| per fitur dari keluaran explainer (berbagai bentuk array)."""
+    if isinstance(sv, list):
+        arr = np.stack([np.asarray(s, dtype=float) for s in sv])
+    else:
+        arr = np.asarray(sv, dtype=float)
+
+    if arr.ndim == 3:
+        sumbu_fitur = [i for i, s in enumerate(arr.shape) if s == n_features]
+        if sumbu_fitur:
+            f = sumbu_fitur[0]
+            lain = tuple(i for i in range(3) if i != f)
+            vec = np.mean(np.abs(arr), axis=lain)
+        else:
+            vec = np.mean(np.abs(arr.reshape(-1, n_features)), axis=0)
+    elif arr.ndim == 2:
+        if arr.shape[1] == n_features:
+            vec = np.mean(np.abs(arr), axis=0)
+        elif arr.shape[0] == n_features:
+            vec = np.mean(np.abs(arr), axis=1)
+        else:
+            vec = np.mean(np.abs(arr), axis=0)[:n_features]
+    else:
+        vec = np.mean(np.abs(arr.reshape(-1, n_features)), axis=0)
+
+    vec = np.asarray(vec, dtype=float).reshape(-1)
+    if len(vec) < n_features:
+        vec = np.pad(vec, (0, n_features - len(vec)))
+    return vec[:n_features]
+
+
+def global_xai_ringkas(sample_size: int = 30) -> Dict[str, Any]:
+    """Kontribusi fitur global (mean |SHAP|), fallback ke feature importance."""
+    global _cached_global_xai
+    if _cached_global_xai is not None:
+        return _cached_global_xai
+
+    get_ai_engine()
+    nilai = {}
+    metode = "feature importance dari evaluasi model"
+    sumber = "evaluation_metrics.json"
+
+    if _cached_explainer is not None:
+        df = _get_dataframe()
+        if df is not None and len(df):
+            try:
+                ambil = (
+                    df.sample(n=min(sample_size, len(df)), random_state=42)
+                    if len(df) > sample_size
+                    else df
+                )
+                X = pd.DataFrame(
+                    [
+                        {c: float(r.get(c, 0) or 0) for c in FEATURE_COLS}
+                        for _, r in ambil.iterrows()
+                    ],
+                    columns=FEATURE_COLS,
+                )
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    try:
+                        sv = _cached_explainer.shap_values(X, silent=True)
+                    except TypeError:
+                        sv = _cached_explainer.shap_values(X)
+                vec = _shap_global_vector(sv, len(FEATURE_COLS))
+                nilai = {c: float(vec[i]) for i, c in enumerate(FEATURE_COLS)}
+                metode = f"mean(|SHAP|) pada {len(ambil)} sampel dataset"
+                sumber = "shap_explainer.pkl"
+            except Exception as exc:
+                print(f"[WARNING] Gagal menghitung SHAP global: {exc}")
+
+    if not nilai:
+        importance = (_cached_metadata or {}).get("feature_importance") or {}
+        nilai = {
+            k: float(v) for k, v in importance.items() if k in FEATURE_COLS
+        }
+
+    data = [
+        {"feature": k, "label": FEATURE_LABELS.get(k, k), "nilai": round(v, 6)}
+        for k, v in sorted(nilai.items(), key=lambda kv: kv[1], reverse=True)
+    ]
+    versi = (_cached_metadata or {}).get("best_model", {}).get("versi") or (
+        _cached_metadata or {}
+    ).get("versi") or "v2.0.0"
+
+    _cached_global_xai = {
+        "versi_model": versi,
+        "metode": metode,
+        "sumber": sumber,
+        "jumlah_fitur": len(data),
+        "data": data,
+    }
+    return _cached_global_xai
 
 
 if __name__ == "__main__":
