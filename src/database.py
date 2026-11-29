@@ -50,6 +50,54 @@ DB_CONFIG = {
 }
 
 
+def _password_default() -> str:
+    """Hash password awal untuk pengguna baru (login saat ini masih mode demo)."""
+    try:
+        from werkzeug.security import generate_password_hash
+        return generate_password_hash("sdss123")
+    except ImportError:
+        return "pbkdf2:sha256:default"
+
+
+def _kriteria_default() -> list:
+    """Kriteria AHP/SAW bawaan dari mcdm_report.json (fallback jika DB mati)."""
+    bobot = {}
+    laporan = BASE_DIR / "src" / "models" / "mcdm_report.json"
+    if laporan.exists():
+        try:
+            with open(laporan, "r", encoding="utf-8") as f:
+                bobot = json.load(f).get("ahp", {}).get("bobot", {})
+        except Exception:
+            bobot = {}
+
+    try:
+        import mcdm
+        kriteria = mcdm.KRITERIA
+    except ImportError:
+        kriteria = [
+            ("kasus_pmk", "benefit", "Riwayat kasus PMK"),
+            ("kepadatan_ternak_km2", "benefit", "Kepadatan ternak"),
+            ("neighbour_lag_kasus", "benefit", "Kasus kecamatan tetangga"),
+            ("cakupan_vaksin_pct", "cost", "Cakupan vaksinasi"),
+            ("jarak_pasar_hewan_km", "cost", "Jarak ke pasar hewan"),
+        ]
+
+    hasil = []
+    for i, (kolom, jenis, label) in enumerate(kriteria):
+        try:
+            nilai = float(bobot.get(kolom, 0.0))
+        except (ValueError, TypeError):
+            nilai = 0.0
+        hasil.append({
+            "kode": f"C{i + 1}",
+            "kolom": kolom,
+            "label": label,
+            "jenis": jenis,
+            "bobot": nilai,
+        })
+    return hasil
+
+
 def get_connection(with_db: bool = True):
     """Mendapatkan objek koneksi ke PostgreSQL."""
     dbname = DB_CONFIG["dbname"] if with_db else "postgres"
@@ -110,9 +158,14 @@ def init_database():
                 nama_lengkap VARCHAR(100),
                 email VARCHAR(100),
                 unit_id VARCHAR(20),
+                is_active BOOLEAN DEFAULT TRUE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        # Kompatibel dengan database lama yang belum punya kolom is_active
+        cur.execute(
+            "ALTER TABLE pengguna ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;"
+        )
 
         # 3. Tabel Log Audit
         cur.execute("""
@@ -267,7 +320,20 @@ def init_database():
             CREATE INDEX IF NOT EXISTS idx_zona_periode ON zona(periode);
         """)
 
-        # 14. Tabel Rekomendasi
+        # 14. Tabel Kriteria (bobot AHP/SAW yang bisa diubah admin)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS kriteria (
+                id SERIAL PRIMARY KEY,
+                kode VARCHAR(10) UNIQUE NOT NULL,
+                kolom VARCHAR(50) UNIQUE NOT NULL,
+                label VARCHAR(100) NOT NULL,
+                jenis VARCHAR(10) NOT NULL DEFAULT 'benefit',
+                bobot NUMERIC(8, 6) NOT NULL DEFAULT 0,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+
+        # 15. Tabel Rekomendasi
         cur.execute("""
             CREATE TABLE IF NOT EXISTS rekomendasi (
                 id SERIAL PRIMARY KEY,
@@ -279,7 +345,7 @@ def init_database():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
-        print("  -> Struktur 12 entitas tabel berhasil diverifikasi!")
+        print("  -> Struktur tabel berhasil diverifikasi!")
 
     conn.close()
 
@@ -306,6 +372,21 @@ def seed_database_all():
             ]
             for r, d in roles:
                 cur.execute("INSERT INTO peran (nama_peran, deskripsi) VALUES (%s, %s);", (r, d))
+
+        # A2. Seed Kriteria AHP/SAW (bisa diubah lewat PUT /api/v1/kriteria)
+        cur.execute("SELECT COUNT(*) FROM kriteria;")
+        row_kriteria = cur.fetchone()
+        if row_kriteria and row_kriteria[0] == 0:
+            print("[SEED] Mengisi master kriteria AHP/SAW...")
+            for k in _kriteria_default():
+                cur.execute(
+                    """
+                    INSERT INTO kriteria (kode, kolom, label, jenis, bobot)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (kode) DO NOTHING;
+                    """,
+                    (k["kode"], k["kolom"], k["label"], k["jenis"], k["bobot"]),
+                )
 
         # B. Seed Pengguna Default
         cur.execute("SELECT COUNT(*) FROM pengguna;")
@@ -735,6 +816,191 @@ def ambil_kasus(limit: int = 100) -> list:
     except Exception as e:
         print(f"[WARNING] Gagal membaca kasus dari DB ({e})")
         return []
+
+
+# =====================================================================
+# HELPERS TAHAP 2 LANJUTAN - Pengguna, Kriteria & Status Tindak Lanjut
+# =====================================================================
+
+def ambil_semua_pengguna(aktif_saja: bool = True) -> list:
+    """Daftar pengguna untuk GET /api/v1/pengguna."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            filter_aktif = (
+                "WHERE COALESCE(u.is_active, TRUE) = TRUE" if aktif_saja else ""
+            )
+            cur.execute(f"""
+                SELECT u.id, u.username, u.nama_lengkap AS nama, u.email, u.unit_id,
+                       COALESCE(p.nama_peran, '') AS role,
+                       COALESCE(u.is_active, TRUE) AS is_active
+                FROM pengguna u
+                LEFT JOIN peran p ON u.peran_id = p.id
+                {filter_aktif}
+                ORDER BY u.id;
+            """)
+            rows = cur.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca daftar pengguna ({e})")
+        return []
+
+
+def simpan_pengguna_batch(data: list, admin_username: str = None) -> list:
+    """
+    Upsert seluruh daftar pengguna dari frontend.
+    - password_hash lama tidak disentuh; user baru dapat password default
+    - pengguna yang tidak ada di `data` dinonaktifkan (soft-delete),
+      kecuali admin yang sedang login
+    """
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT id, nama_peran FROM peran;")
+            peran_map = {
+                str(r["nama_peran"]).strip().lower(): r["id"] for r in cur.fetchall()
+            }
+
+            cur.execute("SELECT id, username FROM pengguna;")
+            existing = cur.fetchall()
+            by_username = {str(r["username"]).strip(): r["id"] for r in existing}
+            by_id = {r["id"]: str(r["username"]).strip() for r in existing}
+
+            dipertahankan = set()
+            for item in data or []:
+                if not isinstance(item, dict):
+                    continue
+                username = str(item.get("username") or "").strip()
+                if not username:
+                    continue
+                role = str(item.get("role") or "").strip().lower()
+                peran_id = peran_map.get(role)
+                if peran_id is None:
+                    print(f"[WARNING] Peran '{role}' tidak dikenal; {username} dilewati.")
+                    continue
+
+                nama = str(
+                    item.get("nama") or item.get("nama_lengkap") or username
+                ).strip()
+                unit_id = item.get("unit_id") or None
+                if unit_id is not None:
+                    unit_id = str(unit_id).strip() or None
+
+                target_id = None
+                try:
+                    if item.get("id") is not None and int(item["id"]) in by_id:
+                        target_id = int(item["id"])
+                except (ValueError, TypeError):
+                    pass
+                if target_id is None:
+                    target_id = by_username.get(username)
+
+                if target_id is not None:
+                    cur.execute(
+                        """
+                        UPDATE pengguna
+                        SET username = %s, nama_lengkap = %s, peran_id = %s,
+                            unit_id = %s, is_active = TRUE
+                        WHERE id = %s;
+                        """,
+                        (username, nama, peran_id, unit_id, target_id),
+                    )
+                    dipertahankan.add(by_id.get(target_id, username))
+                else:
+                    cur.execute(
+                        """
+                        INSERT INTO pengguna (username, password_hash, peran_id,
+                                              nama_lengkap, unit_id, is_active)
+                        VALUES (%s, %s, %s, %s, %s, TRUE);
+                        """,
+                        (username, _password_default(), peran_id, nama, unit_id),
+                    )
+                dipertahankan.add(username)
+
+            for username, uid in by_username.items():
+                if username in dipertahankan:
+                    continue
+                if admin_username and username == str(admin_username).strip():
+                    continue
+                cur.execute(
+                    "UPDATE pengguna SET is_active = FALSE WHERE id = %s;", (uid,)
+                )
+        conn.commit()
+        conn.close()
+        return ambil_semua_pengguna()
+    except Exception as e:
+        print(f"[WARNING] Gagal menyimpan daftar pengguna ({e})")
+        return []
+
+
+def ambil_kriteria() -> list:
+    """Baca bobot kriteria; fallback ke nilai AHP bawaan kalau DB tidak aktif."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT kode, kolom, label, jenis, bobot FROM kriteria ORDER BY id;"
+            )
+            rows = cur.fetchall()
+        conn.close()
+        if rows:
+            return [
+                {**dict(r), "bobot": float(r["bobot"])} for r in rows
+            ]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca kriteria ({e})")
+    return _kriteria_default()
+
+
+def simpan_kriteria_bobot(bobot: dict) -> list:
+    """Simpan bobot kriteria (kunci C1..C5 atau nama kolom)."""
+    try:
+        import mcdm
+        norm = mcdm.normalisasi_bobot(bobot)
+    except ImportError:
+        norm = {}
+    if norm:
+        try:
+            conn = get_connection(with_db=True)
+            with conn.cursor() as cur:
+                for kolom, nilai in norm.items():
+                    cur.execute(
+                        """
+                        UPDATE kriteria
+                        SET bobot = %s, updated_at = CURRENT_TIMESTAMP
+                        WHERE kolom = %s;
+                        """,
+                        (float(nilai), kolom),
+                    )
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            print(f"[WARNING] Gagal menyimpan bobot kriteria ({e})")
+    return ambil_kriteria()
+
+
+def ambil_kasus_unit_periode(unit_id: str, periode: str) -> dict:
+    """Ringkasan kasus untuk status tindak lanjut (tanpa kolom baru)."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT COALESCE(SUM(jumlah_terinfeksi), 0) AS jumlah_kasus,
+                       BOOL_OR(status_konfirmasi = 'konfirmasi') AS ada_konfirmasi,
+                       COUNT(*) AS jumlah_baris
+                FROM kasus
+                WHERE unit_id = %s AND TO_CHAR(tanggal, 'YYYY-MM') = %s;
+                """,
+                (str(unit_id).strip(), str(periode).strip()),
+            )
+            row = cur.fetchone()
+        conn.close()
+        return dict(row) if row else {}
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca kasus unit/periode ({e})")
+        return {}
 
 
 if __name__ == "__main__":
