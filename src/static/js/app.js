@@ -2178,7 +2178,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const row = document.createElement("tr");
       row.dataset.kode = String(item.kode ?? "");
       row.innerHTML = `
-        <td><strong>${escapeHtml(item.nama || item.kode)}</strong></td>
+        <td><strong>${escapeHtml(item.label || item.nama || item.kode)}</strong></td>
         <td><span class="gov-badge">${escapeHtml(item.jenis || "-")}</span></td>
         <td><input type="number" class="criteria-bobot" min="0" max="1" step="0.000001" value="${Number(item.bobot || 0).toFixed(6)}"></td>
       `;
@@ -2191,8 +2191,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const metaElement = document.getElementById("manage-criteria-meta");
     if (metaElement) {
-      const cr = meta?.ahp?.cr;
-      const method = meta?.ahp?.metode || "AHP geometric mean (Saaty)";
+      const cr = meta?.ahp?.cr ?? meta?.cr;
+      const method = meta?.ahp?.metode || meta?.keterangan || "AHP geometric mean (Saaty)";
       metaElement.textContent =
         `Metode: ${method}${cr != null ? ` • CR: ${Number(cr).toFixed(6)} (konsisten)` : ""}` +
         (source === "api" ? "" : " • data lokal");
@@ -2223,7 +2223,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       ]);
       state.manageSource = {
         users: usersResult.source,
-        criteria: criteriaResult.source
+        criteria: criteriaResult.source,
+        criteriaInfo: Array.isArray(criteriaResult.data)
+          ? {}
+          : criteriaResult.data?.metadata || criteriaResult.data || {}
       };
       const usersPayload = usersResult.data || {};
       renderUsersTable(
@@ -2312,13 +2315,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
-    const stored = DEMO_KRITERIA.map((item) => ({
+    let stored = DEMO_KRITERIA.map((item) => ({
       ...item,
       bobot: bobot[item.kode] ?? item.bobot
     }));
     writeLocalList(CRITERIA_STORAGE_KEY, stored);
 
     let source = "local";
+    let criteriaMeta = state.manageSource?.criteriaInfo || {};
     try {
       const response = await fetch(API.kriteria, {
         method: "PUT",
@@ -2329,7 +2333,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (response.status === 401 || response.status === 403) {
         throw new Error("Backend menolak perubahan bobot kriteria.");
       }
-      if (response.ok) source = "api";
+      if (response.ok) {
+        source = "api";
+        const payload = await response.json().catch(() => null);
+        if (payload && Array.isArray(payload.data)) {
+          stored = payload.data;
+          criteriaMeta = payload;
+          writeLocalList(CRITERIA_STORAGE_KEY, stored);
+        }
+      }
     } catch (error) {
       if (error.message?.startsWith("Backend menolak")) {
         setManageMessage("manage-criteria-message", error.message, "error");
@@ -2339,7 +2351,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       console.debug("[SDSS] Endpoint kriteria belum tersedia, bobot disimpan lokal.");
     }
 
-    renderCriteriaTable(stored, state.manageSource?.criteriaInfo || {}, source);
+    renderCriteriaTable(stored, criteriaMeta, source);
     setManageMessage(
       "manage-criteria-message",
       `Bobot kriteria berhasil disimpan${source === "api" ? " ke backend." : " secara lokal."}`,
@@ -2444,13 +2456,19 @@ document.addEventListener("DOMContentLoaded", async () => {
   function renderModelSummary(info, source) {
     const element = document.getElementById("model-summary");
     if (!element) return;
-    const best = info.best_model || {};
+    const best = info.best_model || {
+      algoritma: info.algoritma,
+      kode: info.kode,
+      versi: info.versi_model || info.versi
+    };
     const realData = info.real_data === true;
+    const task = info.task || (Array.isArray(info.kelas) ? `klasifikasi ${info.kelas.length} kelas zona risiko PMK` : "-");
+    const evalVersion = info.versi || info.versi_model || "-";
     element.textContent =
-      `Model terbaik: ${best.algoritma || "-"} (${best.versi || "-"})` +
+      `Model terbaik: ${best.algoritma || "-"} (${best.versi || evalVersion})` +
       `${best.alasan ? ` — ${best.alasan}` : ""}` +
-      ` • Tugas: ${info.task || "-"}` +
-      ` • Versi evaluasi: ${info.versi || "-"}` +
+      ` • Tugas: ${task}` +
+      ` • Versi evaluasi: ${evalVersion}` +
       ` • Sumber: ${source === "api" ? "backend" : "evaluasi lokal"}` +
       ` • Data: ${realData ? "riil" : "simulasi"}` +
       (info.catatan ? ` • ${info.catatan}` : "");
@@ -2498,12 +2516,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!container) return;
     container.innerHTML = "";
 
-    const entries = Object.entries(importance || {})
-      .map(([key, value]) => ({
-        key,
-        label: labels?.[key] || key,
-        value: Number(value)
-      }))
+    const rawEntries = Array.isArray(importance)
+      ? importance.map((item) => ({
+          key: item?.feature || item?.fitur || item?.nama || item?.label,
+          label: item?.label || labels?.[item?.feature] || item?.feature || item?.fitur || "-",
+          value: Number(item?.nilai ?? item?.shap_value ?? item?.value ?? item?.importance)
+        }))
+      : Object.entries(importance || {}).map(([key, value]) => ({
+          key,
+          label: labels?.[key] || key,
+          value: Number(value)
+        }));
+
+    const entries = rawEntries
       .filter((item) => Number.isFinite(item.value))
       .sort((a, b) => b.value - a.value);
 
@@ -2550,17 +2575,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       const infoPayload = infoResult.data || {};
       const info = Array.isArray(infoPayload) ? FALLBACK_MODEL : infoPayload;
       const xaiPayload = xaiResult.data || {};
-      const importance = xaiPayload.feature_importance || xaiPayload.data?.feature_importance || FALLBACK_MODEL.feature_importance;
+      const importance = Array.isArray(xaiPayload.data)
+        ? xaiPayload.data
+        : xaiPayload.feature_importance || xaiPayload.data?.feature_importance || FALLBACK_MODEL.feature_importance;
       const labels = xaiPayload.feature_labels || xaiPayload.data?.feature_labels || info.feature_labels || FALLBACK_MODEL.feature_labels;
       const shap = xaiPayload.shap || xaiPayload.data?.shap || info.shap || FALLBACK_MODEL.shap;
+      const comparison = info.model_comparison || info.perbandingan_model || [];
+      const bestModel = info.best_model || {
+        algoritma: info.algoritma,
+        kode: info.kode,
+        versi: info.versi_model || info.versi
+      };
 
       renderModelSummary(info, infoResult.source);
-      renderModelComparison(info.model_comparison || [], info.best_model, infoResult.source);
+      renderModelComparison(comparison, bestModel, infoResult.source);
       renderFeatureBars(importance, labels, xaiResult.source);
 
       const method = document.getElementById("model-shap-method");
-      if (method && shap?.explainer) {
-        method.textContent = `${method.textContent} • explainer: ${shap.explainer}`;
+      if (method) {
+        const extra = [
+          xaiPayload.metode,
+          shap?.explainer ? `explainer: ${shap.explainer}` : null
+        ].filter(Boolean);
+        if (extra.length) {
+          method.textContent = `${method.textContent} • ${extra.join(" • ")}`;
+        }
       }
     } catch (error) {
       showToast("Gagal memuat metadata model. Periksa hak akses Anda.", "error");
