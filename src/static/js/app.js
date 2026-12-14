@@ -869,6 +869,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const data = await fetchJSON(`${API.zonasi}${suffix}`);
       return { data, source: "v1" };
     } catch (error) {
+      if (!isFallbackError(error)) throw error;
       console.warn("[SDSS] /api/v1/zonasi gagal, memakai /api/geojson:", error.message);
       const data = await fetchJSON(`${API.legacyZonasi}${suffix}`);
       return { data, source: "legacy" };
@@ -885,6 +886,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const data = await fetchJSON(`${API.summary}${suffix}`);
       return { data, source: "v1" };
     } catch (error) {
+      if (!isFallbackError(error)) throw error;
       console.warn("[SDSS] /api/v1/summary gagal, memakai /api/summary:", error.message);
       const data = await fetchJSON(`${API.legacySummary}${suffix}`);
       return { data, source: "legacy" };
@@ -3464,7 +3466,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const data = await fetchJSON(url);
       return { data, source: "api" };
     } catch (error) {
-      if (error.status === 401 || error.status === 403) throw error;
+      if (!isFallbackError(error)) throw error;
       console.debug(`[SDSS] ${url} belum tersedia, memakai data lokal.`);
       return { data: readLocalList(fallbackKey, fallbackValue), source: "local" };
     }
