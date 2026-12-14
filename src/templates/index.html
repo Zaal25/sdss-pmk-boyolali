@@ -73,17 +73,17 @@
       <!-- KPI Overview Cards -->
       <section class="kpi-panel">
         <div class="kpi-card">
-          <span class="kpi-label">Populasi Sapi</span>
+          <span class="kpi-label" id="kpi-populasi-label">Populasi Sapi</span>
           <span class="kpi-num" id="kpi-populasi">-</span>
           <span class="kpi-sub">Sensus BPS Boyolali</span>
         </div>
         <div class="kpi-card kpi-danger">
-          <span class="kpi-label">Kasus Terlapor</span>
+          <span class="kpi-label" id="kpi-kasus-label">Kasus Terlapor</span>
           <span class="kpi-num" id="kpi-kasus">-</span>
           <span class="kpi-sub">Total Terverifikasi</span>
         </div>
         <div class="kpi-card kpi-success">
-          <span class="kpi-label">Rerata Vaksin</span>
+          <span class="kpi-label" id="kpi-vaksin-label">Rerata Vaksin</span>
           <span class="kpi-num" id="kpi-vaksin">-%</span>
           <span class="kpi-sub">Cakupan Wilayah</span>
         </div>
@@ -91,6 +91,11 @@
           <span class="kpi-label">Zona Sangat Tinggi</span>
           <span class="kpi-num" id="kpi-tinggi">-</span>
           <span class="kpi-sub">Kecamatan Prioritas</span>
+        </div>
+        <div class="kpi-card kpi-info">
+          <span class="kpi-label">Peternak Terdaftar</span>
+          <span class="kpi-num" id="kpi-peternak">-</span>
+          <span class="kpi-sub" id="kpi-peternak-sub">Data simulasi</span>
         </div>
       </section>
 
@@ -112,6 +117,24 @@
           </select>
         </div>
         <p class="field-hint" id="periode-hint">Data ditampilkan untuk periode terbaru yang tersedia.</p>
+      </div>
+
+      <!-- Cattle Type Filter -->
+      <div class="period-section" id="jenis-sapi-section">
+        <div class="period-header">
+          <label for="jenis-sapi-select" class="field-label">Jenis Sapi</label>
+          <span class="period-status" id="jenis-sapi-status">Semua</span>
+        </div>
+        <div class="select-wrapper">
+          <select id="jenis-sapi-select" aria-describedby="jenis-sapi-hint">
+            <option value="semua">Semua Jenis Sapi</option>
+            <option value="sapi_potong">Sapi Potong</option>
+            <option value="sapi_perah">Sapi Perah</option>
+          </select>
+        </div>
+        <p class="field-hint" id="jenis-sapi-hint">
+          Filter populasi, kasus, dan vaksinasi menurut jenis sapi.
+        </p>
       </div>
 
       <!-- Search / Fast Selector -->
@@ -408,6 +431,7 @@
           <li><code>petugas_selo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
           <li><code>petugas_ampel</code> / <code>sdss123</code> — Petugas Puskeswan</li>
           <li><code>petugas_cepogo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
+          <li><code>petugas_simo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
           <li><code>peternak_contoh</code> / <code>sdss123</code> — Peternak</li>
         </ul>
       </details>
@@ -582,6 +606,252 @@
           <button type="button" class="btn-secondary" id="btn-cancel-manage-criteria">Tutup</button>
           <button type="button" class="btn-primary" id="btn-save-criteria">Simpan Bobot</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Farmer Livestock & Disease Report Modal -->
+  <div class="case-overlay hidden" id="ternak-overlay" role="dialog" aria-modal="true" aria-labelledby="ternak-title">
+    <div class="case-card">
+      <div class="case-header">
+        <div>
+          <span class="case-eyebrow">Pelaporan Peternak</span>
+          <h2 class="case-title" id="ternak-title">Data Ternak &amp; Laporan Penyakit</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-ternak" aria-label="Tutup formulir">&times;</button>
+      </div>
+
+      <p class="case-desc">
+        Perbarui jumlah sapi yang Anda pelihara dan laporkan gejala PMK pada ternak.
+        Laporan penyakit akan diverifikasi oleh Petugas Puskeswan.
+      </p>
+
+      <div class="case-scope-note" id="ternak-scope-note">Peternak: -</div>
+
+      <div class="manage-tabs ternak-tabs">
+        <button type="button" class="manage-tab-btn is-active" data-ternak-tab="profil">Data Ternak</button>
+        <button type="button" class="manage-tab-btn" data-ternak-tab="laporan">Lapor Penyakit</button>
+      </div>
+
+      <div class="manage-tab-content" id="ternak-tab-profil">
+        <div class="ternak-identity" id="ternak-identity">-</div>
+
+        <form id="ternak-form" class="case-form" novalidate>
+          <div class="form-grid">
+            <div class="form-row">
+              <label for="ternak-potong" class="field-label">Jumlah Sapi Potong (ekor)</label>
+              <input type="number" id="ternak-potong" class="form-input" min="0" step="1" inputmode="numeric" placeholder="0" required>
+            </div>
+            <div class="form-row">
+              <label for="ternak-perah" class="field-label">Jumlah Sapi Perah (ekor)</label>
+              <input type="number" id="ternak-perah" class="form-input" min="0" step="1" inputmode="numeric" placeholder="0" required>
+            </div>
+          </div>
+
+          <p class="field-hint">Jumlah ini menjadi dasar pemantauan populasi ternak di wilayah Anda.</p>
+
+          <div class="case-message hidden" id="ternak-message" role="status" aria-live="polite"></div>
+
+          <div class="case-actions">
+            <button type="button" class="btn-secondary" id="btn-cancel-ternak">Tutup</button>
+            <button type="submit" class="btn-primary" id="btn-submit-ternak">Simpan Data Ternak</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="manage-tab-content hidden" id="ternak-tab-laporan">
+        <form id="lapor-form" class="case-form" novalidate>
+          <div class="form-grid">
+            <div class="form-row">
+              <label for="lapor-tanggal" class="field-label">Tanggal Kejadian</label>
+              <input type="date" id="lapor-tanggal" class="form-input" required>
+            </div>
+            <div class="form-row">
+              <label for="lapor-jenis-sapi" class="field-label">Jenis Sapi</label>
+              <div class="select-wrapper">
+                <select id="lapor-jenis-sapi" required>
+                  <option value="sapi_potong">Sapi Potong</option>
+                  <option value="sapi_perah">Sapi Perah</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-row">
+              <label for="lapor-jumlah" class="field-label">Jumlah Sapi Terinfeksi</label>
+              <input type="number" id="lapor-jumlah" class="form-input" min="1" step="1" inputmode="numeric" placeholder="0" required>
+            </div>
+            <div class="form-row">
+              <label for="lapor-gejala" class="field-label">Gejala Utama</label>
+              <div class="select-wrapper">
+                <select id="lapor-gejala">
+                  <option value="Demam tinggi">Demam tinggi</option>
+                  <option value="Hipersalivasi">Hipersalivasi (air liur berlebih)</option>
+                  <option value="Lepuh pada mulut">Lepuh pada mulut</option>
+                  <option value="Lepuh pada kuku">Lepuh pada kuku / pincang</option>
+                  <option value="Campuran">Campuran beberapa gejala</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="lapor-catatan" class="field-label">Catatan Tambahan</label>
+            <textarea id="lapor-catatan" class="form-input form-textarea" rows="2" maxlength="300" placeholder="Kondisi kandang, jumlah ternak sakit, atau informasi lain"></textarea>
+          </div>
+
+          <div class="case-message hidden" id="lapor-message" role="status" aria-live="polite"></div>
+
+          <div class="case-actions">
+            <button type="button" class="btn-secondary" id="btn-cancel-lapor">Tutup</button>
+            <button type="submit" class="btn-primary" id="btn-submit-lapor">Kirim Laporan</button>
+          </div>
+        </form>
+
+        <p class="case-footnote">
+          Laporan baru berstatus <strong>Diajukan</strong> dan akan diverifikasi Puskeswan.
+          Bila endpoint belum aktif, laporan disimpan sementara di peramban.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vaccination Report Modal (Puskeswan) -->
+  <div class="case-overlay hidden" id="vaksinasi-overlay" role="dialog" aria-modal="true" aria-labelledby="vaksinasi-title">
+    <div class="case-card">
+      <div class="case-header">
+        <div>
+          <span class="case-eyebrow">Pelaporan Vaksinasi</span>
+          <h2 class="case-title" id="vaksinasi-title">Input Laporan Vaksinasi PMK</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-vaksinasi" aria-label="Tutup formulir">&times;</button>
+      </div>
+
+      <p class="case-desc">
+        Catat pelaksanaan vaksinasi lapangan menurut jenis sapi dan jenis vaksin.
+        Data ini memperbarui cakupan vaksinasi wilayah dan tampil pada kartu rekomendasi.
+      </p>
+
+      <div class="case-scope-note" id="vaksinasi-scope-note">Wilayah tugas: -</div>
+
+      <form id="vaksinasi-form" class="case-form" novalidate>
+        <div class="form-row">
+          <label for="vaksinasi-unit" class="field-label">Wilayah Kecamatan</label>
+          <div class="select-wrapper">
+            <select id="vaksinasi-unit" required></select>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="vaksinasi-tanggal" class="field-label">Tanggal Vaksinasi</label>
+            <input type="date" id="vaksinasi-tanggal" class="form-input" required>
+          </div>
+          <div class="form-row">
+            <label for="vaksinasi-jumlah" class="field-label">Jumlah Dosis (ekor)</label>
+            <input type="number" id="vaksinasi-jumlah" class="form-input" min="1" step="1" inputmode="numeric" placeholder="0" required>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-row">
+            <label for="vaksinasi-jenis-sapi" class="field-label">Jenis Sapi</label>
+            <div class="select-wrapper">
+              <select id="vaksinasi-jenis-sapi" required>
+                <option value="sapi_potong">Sapi Potong</option>
+                <option value="sapi_perah">Sapi Perah</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="vaksinasi-jenis-vaksin" class="field-label">Jenis Vaksin</label>
+            <div class="select-wrapper">
+              <select id="vaksinasi-jenis-vaksin" required>
+                <option value="PMK Inaktif">Vaksin PMK Inaktif</option>
+                <option value="PMK Bivalen">Vaksin PMK Bivalen</option>
+                <option value="PMK Trivalen">Vaksin PMK Trivalen</option>
+                <option value="Booster PMK">Booster PMK</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label for="vaksinasi-catatan" class="field-label">Catatan Pelaksanaan</label>
+          <textarea id="vaksinasi-catatan" class="form-input form-textarea" rows="2" maxlength="300" placeholder="Lokasi kandang, kelompok ternak, atau kendala pelaksanaan"></textarea>
+        </div>
+
+        <div class="case-message hidden" id="vaksinasi-message" role="status" aria-live="polite"></div>
+
+        <div class="case-actions">
+          <button type="button" class="btn-secondary" id="btn-cancel-vaksinasi">Batal</button>
+          <button type="submit" class="btn-primary" id="btn-submit-vaksinasi">Simpan Laporan Vaksinasi</button>
+        </div>
+      </form>
+
+      <p class="case-footnote">
+        Laporan vaksinasi hanya menambah catatan cakupan. Bobot AHP/SAW dan kelas zona
+        tidak dihitung ulang dari status vaksinasi.
+      </p>
+    </div>
+  </div>
+
+  <!-- Disease Report Verification Modal (Puskeswan/Admin) -->
+  <div class="manage-overlay hidden" id="laporan-overlay" role="dialog" aria-modal="true" aria-labelledby="laporan-title">
+    <div class="manage-card laporan-card">
+      <div class="case-header">
+        <div>
+          <span class="case-eyebrow">Surveilans Puskeswan</span>
+          <h2 class="case-title" id="laporan-title">Verifikasi Laporan Penyakit</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-laporan" aria-label="Tutup">&times;</button>
+      </div>
+
+      <p class="case-desc">
+        Tinjau laporan penyakit dari peternak. Setujui (<strong>ACC</strong>) laporan yang
+        valid atau tolak laporan yang tidak sesuai. Aksi verifikasi tercatat dengan status
+        <em>Diverifikasi</em> atau <em>Ditolak</em>.
+      </p>
+
+      <div class="laporan-toolbar">
+        <div class="select-wrapper">
+          <select id="laporan-status-filter" aria-label="Filter status laporan">
+            <option value="">Semua Status</option>
+            <option value="Diajukan" selected>Menunggu Verifikasi</option>
+            <option value="Diverifikasi">Diverifikasi</option>
+            <option value="Ditolak">Ditolak</option>
+          </select>
+        </div>
+        <button type="button" class="btn-secondary" id="btn-refresh-laporan">Muat Ulang</button>
+      </div>
+
+      <div class="manage-message hidden" id="laporan-message" role="status" aria-live="polite"></div>
+
+      <div class="manage-table-scroll laporan-table-scroll">
+        <table class="manage-table laporan-table">
+          <thead>
+            <tr>
+              <th>Tanggal</th>
+              <th>Peternak / Desa</th>
+              <th>Wilayah</th>
+              <th>Jenis</th>
+              <th class="text-right">Terinfeksi</th>
+              <th>Gejala</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="laporan-body">
+            <tr><td colspan="8" class="text-center">Memuat laporan&hellip;</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="manage-hint" id="laporan-source-note">-</p>
+
+      <div class="case-actions">
+        <button type="button" class="btn-secondary" id="btn-close-laporan-bottom">Tutup</button>
       </div>
     </div>
   </div>

@@ -421,6 +421,18 @@ body {
   border-left: 3px solid var(--zone-sangat-tinggi);
 }
 
+.kpi-info {
+  border-left: 3px solid var(--gov-emerald);
+}
+
+.kpi-info .kpi-num {
+  color: var(--gov-emerald);
+}
+
+.kpi-panel .kpi-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 /* Search / Selector Section */
 .search-section {
   padding: 12px 18px;
@@ -912,6 +924,10 @@ body {
   color: var(--text-main);
   font-size: 0.78rem;
   line-height: 1.45;
+}
+
+.rec-value-note {
+  color: var(--text-muted);
 }
 
 .rec-list {
@@ -1691,6 +1707,161 @@ path.zone-sangat-tinggi {
   border-top: 1px solid var(--border-light);
 }
 
+/* ========================================================
+   PETERNAK, VAKSINASI & VERIFIKASI LAPORAN
+   ======================================================== */
+.form-textarea {
+  height: auto;
+  min-height: 64px;
+  padding: 9px 11px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.ternak-tabs {
+  margin: 4px 0 16px;
+}
+
+.ternak-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-left: 4px solid var(--gov-gold);
+  border-radius: 6px;
+  background: #f8fafc;
+  font-size: 0.8rem;
+}
+
+.ternak-identity strong {
+  color: var(--gov-navy);
+  font-size: 0.86rem;
+}
+
+.ternak-identity span {
+  color: var(--text-light);
+}
+
+.ternak-identity .ternak-identity-status {
+  color: var(--gov-emerald);
+  font-weight: 700;
+}
+
+.laporan-card {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+}
+
+.manage-card.laporan-card {
+  width: min(980px, 100%);
+}
+
+.laporan-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.laporan-toolbar .select-wrapper {
+  flex: 0 0 250px;
+}
+
+.laporan-table-scroll {
+  flex: 1;
+  max-height: 46vh;
+}
+
+.laporan-table {
+  min-width: 840px;
+}
+
+.laporan-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-light);
+  font-size: 0.68rem;
+}
+
+.laporan-cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.laporan-status {
+  display: inline-flex;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.laporan-status.is-pending {
+  border: 1px solid var(--zone-sedang-border);
+  background: var(--zone-sedang-bg);
+  color: var(--zone-sedang-dark);
+}
+
+.laporan-status.is-verified {
+  border: 1px solid var(--zone-rendah-border);
+  background: var(--zone-rendah-bg);
+  color: var(--zone-rendah-dark);
+}
+
+.laporan-status.is-rejected {
+  border: 1px solid var(--zone-sangat-tinggi-border);
+  background: var(--zone-sangat-tinggi-bg);
+  color: var(--zone-sangat-tinggi-dark);
+}
+
+.laporan-actions-cell {
+  white-space: nowrap;
+}
+
+.btn-acc,
+.btn-tolak {
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-acc {
+  border: 1px solid var(--zone-rendah-border);
+  background: var(--zone-rendah-bg);
+  color: var(--zone-rendah-dark);
+}
+
+.btn-tolak {
+  margin-left: 5px;
+  border: 1px solid var(--zone-sangat-tinggi-border);
+  background: var(--zone-sangat-tinggi-bg);
+  color: var(--zone-sangat-tinggi-dark);
+}
+
+.btn-acc:hover {
+  border-color: var(--zone-rendah-dark);
+}
+
+.btn-tolak:hover {
+  border-color: var(--zone-sangat-tinggi-dark);
+}
+
+.btn-acc:disabled,
+.btn-tolak:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 .btn-primary,
 .btn-secondary {
   min-height: 36px;
@@ -2049,6 +2220,384 @@ path.zone-sangat-tinggi {
   to {
     transform: translateY(0);
     opacity: 1;
+  }
+}
+
+/* ========================================================
+   RESPONSIVE WEB (TABLET & MOBILE)
+   ======================================================== */
+@media (max-width: 1100px) {
+  .gov-header {
+    padding: 9px 16px;
+  }
+
+  .gov-sidebar {
+    width: 380px;
+  }
+
+  .header-status-badge {
+    display: none;
+  }
+
+  .manage-add-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .manage-add-form .btn-primary {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  body {
+    height: auto;
+    overflow: auto;
+  }
+
+  .gov-header {
+    height: auto;
+    min-height: 64px;
+    padding: 10px 14px;
+  }
+
+  .gov-header-left,
+  .gov-title-group {
+    min-width: 0;
+  }
+
+  .gov-title {
+    font-size: 0.95rem;
+  }
+
+  .gov-header-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .app-layout {
+    flex-direction: column;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .gov-map-container {
+    order: -1;
+    flex: 0 0 auto;
+    width: 100%;
+    height: 52vh;
+    min-height: 340px;
+  }
+
+  #map {
+    height: 100%;
+  }
+
+  .gov-sidebar {
+    width: 100%;
+    flex: 0 0 auto;
+    overflow: visible;
+    border-right: 0;
+    box-shadow: none;
+  }
+
+  .tab-content {
+    flex: 0 0 auto;
+  }
+
+  .ranking-table-scroll {
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .gov-header {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .gov-emblem {
+    width: 34px;
+    height: 34px;
+  }
+
+  .gov-subtitle {
+    display: none;
+  }
+
+  .gov-title {
+    font-size: 0.84rem;
+    line-height: 1.2;
+  }
+
+  .header-tag {
+    display: none;
+  }
+
+  .btn-print {
+    padding: 6px 8px;
+  }
+
+  .btn-print span {
+    display: none;
+  }
+
+  .gov-map-container {
+    height: 44vh;
+    min-height: 280px;
+  }
+
+  .map-meta-badge {
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 90px);
+    padding: 4px 8px;
+    overflow: hidden;
+    font-size: 0.6rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gov-carto-legend {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    max-height: 42%;
+    padding: 8px 10px;
+    overflow-y: auto;
+  }
+
+  .legend-title {
+    font-size: 0.66rem;
+  }
+
+  .legend-note {
+    display: none;
+  }
+
+  .legend-desc strong {
+    font-size: 0.64rem;
+  }
+
+  .legend-desc span:not(.legend-range) {
+    display: none;
+  }
+
+  .kpi-panel {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .kpi-card {
+    padding: 8px 9px;
+  }
+
+  .kpi-num {
+    font-size: 1.18rem;
+  }
+
+  .kpi-label {
+    font-size: 0.6rem;
+  }
+
+  .kpi-sub {
+    font-size: 0.6rem;
+  }
+
+  .role-actions {
+    padding: 8px 12px 10px;
+  }
+
+  .role-action-btn {
+    min-height: 42px;
+    padding: 7px 8px;
+    font-size: 0.66rem;
+  }
+
+  .period-section,
+  .search-section {
+    padding: 10px 12px;
+  }
+
+  .sidebar-tabs {
+    margin: 10px 12px 0;
+  }
+
+  .tab-btn {
+    font-size: 0.7rem;
+  }
+
+  .tab-content {
+    padding: 12px;
+  }
+
+  .detail-title {
+    font-size: 1.15rem;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-input {
+    height: 42px;
+    font-size: 0.9rem;
+  }
+
+  .form-textarea {
+    height: auto;
+  }
+
+  .select-wrapper select {
+    min-height: 42px;
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    min-height: 42px;
+  }
+
+  .case-overlay,
+  .manage-overlay,
+  .model-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .case-card,
+  .manage-card,
+  .model-card {
+    width: 100%;
+    max-height: 94dvh;
+    padding: 18px 16px 16px;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .case-title {
+    font-size: 1.05rem;
+  }
+
+  .case-actions {
+    flex-wrap: wrap;
+    justify-content: stretch;
+  }
+
+  .case-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .laporan-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .laporan-toolbar .select-wrapper {
+    flex: none;
+  }
+
+  .laporan-card {
+    height: auto;
+    max-height: 94dvh;
+  }
+
+  .laporan-table-scroll {
+    flex: 0 1 auto;
+    max-height: 52vh;
+  }
+
+  .laporan-table {
+    min-width: 0;
+    border-collapse: separate;
+  }
+
+  .laporan-table thead {
+    display: none;
+  }
+
+  .laporan-table tbody,
+  .laporan-table tr,
+  .laporan-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .laporan-table tr {
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-light);
+    border-radius: 8px;
+    background: #ffffff;
+  }
+
+  .laporan-table tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .laporan-table td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+    border: 0;
+    font-size: 0.78rem;
+    text-align: right;
+  }
+
+  .laporan-table td::before {
+    content: attr(data-label);
+    flex: 0 0 92px;
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-align: left;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .laporan-table td .laporan-cell-stack {
+    align-items: flex-end;
+  }
+
+  .laporan-table td.laporan-actions-cell {
+    justify-content: flex-end;
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-light);
+  }
+
+  .laporan-table td.laporan-actions-cell::before {
+    content: "";
+    flex: 0 0 0;
+  }
+
+  .laporan-actions-cell .btn-acc,
+  .laporan-actions-cell .btn-tolak {
+    flex: 1 1 0;
+    min-height: 38px;
+    margin: 0;
+  }
+
+  .laporan-actions-cell .btn-tolak {
+    margin-left: 8px;
+  }
+
+  .manage-tabs {
+    margin-bottom: 12px;
+  }
+
+  .manage-add-form {
+    grid-template-columns: 1fr;
+  }
+
+  .manage-add-form .btn-primary {
+    grid-column: auto;
+  }
+
+  .toast-stack {
+    right: 10px;
+    bottom: 10px;
+    width: calc(100vw - 20px);
   }
 }
 
