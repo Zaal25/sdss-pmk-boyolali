@@ -399,6 +399,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     jenisSapi: "semua",
     peternakTotal: null,
     peternakTotalSource: null,
+    peternakTotalsByJenis: null,
+    peternakTotalsSource: null,
+    peternakTotalsScope: null,
     peternakProfile: null,
     peternakProfileSource: null,
     laporanSource: null,
@@ -1130,16 +1133,21 @@ document.addEventListener("DOMContentLoaded", async () => {
       summaryPeternak !== undefined &&
       summaryPeternak !== null &&
       Number.isFinite(Number(summaryPeternak));
-    const cachedPeternak = state.jenisSapi === "semua" ? state.peternakTotal : null;
-    const peternakTotal = hasSummaryPeternak
+    const cachedPeternak =
+      state.jenisSapi === "semua"
+        ? state.peternakTotal
+        : state.peternakTotalsByJenis?.[state.jenisSapi] ?? null;
+    const useSummaryPeternak = hasSummaryPeternak && state.jenisSapi === "semua";
+    const peternakTotal = useSummaryPeternak
       ? Number(summaryPeternak)
       : cachedPeternak ?? estimatePeternakCount(features);
 
-    if (hasSummaryPeternak) {
+    if (useSummaryPeternak) {
       state.peternakTotal = Number(summaryPeternak);
       state.peternakTotalSource = "api";
     } else if (cachedPeternak != null) {
-      state.peternakTotalSource = "api";
+      state.peternakTotalSource =
+        state.peternakTotalsSource === "api" ? "api" : "simulasi";
     } else {
       state.peternakTotalSource = "simulasi";
     }
@@ -2587,19 +2595,92 @@ document.addEventListener("DOMContentLoaded", async () => {
     return records;
   }
 
+  // Backend menyimpan satu pasangan jenis_sapi + jumlah_sapi per profil.
+  // Rincian potong/perah dari formulir dipertahankan di peramban agar tampilan
+  // tetap lengkap ketika server belum menyediakan kolom terpisah.
+  function resolvePeternakCounts(profile) {
+    const raw = profile && typeof profile === "object" ? profile : {};
+    const splitAvailable =
+      raw.jumlah_sapi_potong !== undefined || raw.jumlah_sapi_perah !== undefined;
+
+    if (splitAvailable) {
+      return {
+        potong: Math.max(0, Number(raw.jumlah_sapi_potong) || 0),
+        perah: Math.max(0, Number(raw.jumlah_sapi_perah) || 0)
+      };
+    }
+
+    const jumlah = Math.max(0, Number(raw.jumlah_sapi) || 0);
+    const jenis = String(raw.jenis_sapi || "campuran").toLowerCase();
+
+    if (jenis === "potong") return { potong: jumlah, perah: 0 };
+    if (jenis === "perah") return { potong: 0, perah: jumlah };
+
+    const saved = readLocalList(PETERNAK_STORAGE_KEY, []).find(
+      (item) =>
+        String(item.username || "").toLowerCase() ===
+          String(raw.username || "").toLowerCase() &&
+        String(item.unit_id || "") === String(raw.unit_id || "") &&
+        Number(item.jumlah_sapi ?? NaN) === jumlah
+    );
+    if (saved) {
+      return {
+        potong: Math.max(0, Number(saved.jumlah_sapi_potong) || 0),
+        perah: Math.max(0, Number(saved.jumlah_sapi_perah) || 0)
+      };
+    }
+
+    return { potong: jumlah, perah: 0 };
+  }
+
+  function withPeternakCounts(profile) {
+    if (!profile || typeof profile !== "object") return profile;
+    const { potong, perah } = resolvePeternakCounts(profile);
+    return {
+      ...profile,
+      jumlah_sapi_potong: potong,
+      jumlah_sapi_perah: perah
+    };
+  }
+
+  function hitungTotalPeternak(list) {
+    const totals = { semua: list.length, sapi_potong: 0, sapi_perah: 0 };
+    list.forEach((item) => {
+      const jenis = String(item?.jenis_sapi || "").toLowerCase();
+      if (jenis === "potong" || jenis === "campuran") totals.sapi_potong += 1;
+      if (jenis === "perah" || jenis === "campuran") totals.sapi_perah += 1;
+    });
+    return totals;
+  }
+
+  function applyPeternakTotals(list, source) {
+    const totals = hitungTotalPeternak(list);
+    state.peternakTotalsByJenis = totals;
+    state.peternakTotalsSource = source;
+    state.peternakTotalsScope = getAuthScopeUnitId() || "__all__";
+    state.peternakTotal = totals.semua;
+    state.peternakTotalSource = source === "api" ? "api" : "simulasi";
+    return totals;
+  }
+
   async function loadPeternakList() {
+    const scope = getAuthScopeUnitId();
+    const suffix =
+      scope && scope !== "__scope_missing__"
+        ? `?unit_id=${encodeURIComponent(scope)}`
+        : "";
     try {
-      const data = await fetchJSON(API.peternak);
-      const list = Array.isArray(data) ? data : data?.data || data?.peternak || [];
-      const total = Number(data?.total ?? list.length);
-      if (Number.isFinite(total) && total >= 0) {
-        state.peternakTotal = total;
-        state.peternakTotalSource = "api";
-      }
+      const data = await fetchJSON(`${API.peternak}${suffix}`);
+      const list = (
+        Array.isArray(data) ? data : data?.data || data?.peternak || []
+      ).map((item) => withPeternakCounts(item));
+      applyPeternakTotals(list, "api");
       return { data: list, source: "api" };
     } catch (error) {
       if (!isFallbackError(error)) throw error;
-      return { data: buildDemoPeternakList(), source: "local" };
+      const list = buildDemoPeternakList();
+      applyPeternakTotals(list, "local");
+      return { data: list, source: "local" };
     }
   }
 
@@ -2610,9 +2691,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       const data = await fetchJSON(API.peternakMe);
       const profile = data?.peternak || data?.data || data;
       if (profile && typeof profile === "object") {
-        state.peternakProfile = profile;
+        const normalized = withPeternakCounts(profile);
+        state.peternakProfile = normalized;
         state.peternakProfileSource = "api";
-        return profile;
+        return normalized;
       }
       throw new Error("Profil peternak tidak ditemukan pada respons server.");
     } catch (error) {
@@ -2626,9 +2708,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           String(item.unit_id || "") === String(state.auth?.unit_id || "")
       );
       if (localMatch) {
-        state.peternakProfile = localMatch;
+        const normalized = withPeternakCounts(localMatch);
+        state.peternakProfile = normalized;
         state.peternakProfileSource = "local";
-        return localMatch;
+        return normalized;
       }
 
       const { data: list, source } = await loadPeternakList();
@@ -2654,50 +2737,69 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function savePeternakProfile(profile, values) {
+    const beef = Math.max(0, Number(values.jumlah_sapi_potong) || 0);
+    const dairy = Math.max(0, Number(values.jumlah_sapi_perah) || 0);
+    const jenisSapi =
+      beef > 0 && dairy > 0 ? "campuran" : dairy > 0 ? "perah" : "potong";
     const payload = {
+      nama:
+        profile.nama ||
+        state.auth?.nama ||
+        state.auth?.username ||
+        "Peternak Contoh",
       unit_id: profile.unit_id || state.auth?.unit_id || null,
-      desa: profile.desa || desaForUnit(profile.unit_id),
-      jumlah_sapi_potong: values.jumlah_sapi_potong,
-      jumlah_sapi_perah: values.jumlah_sapi_perah
+      desa: profile.desa || desaForUnit(profile.unit_id || state.auth?.unit_id),
+      jenis_sapi: jenisSapi,
+      jumlah_sapi: beef + dairy,
+      jumlah_sapi_potong: beef,
+      jumlah_sapi_perah: dairy
+    };
+
+    const persistLocal = (record) => {
+      const stored = readLocalList(PETERNAK_STORAGE_KEY, []);
+      const index = stored.findIndex(
+        (item) =>
+          (item.id && record.id && String(item.id) === String(record.id)) ||
+          (String(item.username || "").toLowerCase() ===
+            String(record.username || "").toLowerCase() &&
+            String(item.unit_id || "") === String(record.unit_id || ""))
+      );
+      if (index >= 0) stored[index] = record;
+      else stored.push(record);
+      writeLocalList(PETERNAK_STORAGE_KEY, stored);
     };
 
     try {
-      const id = profile.id;
+      const numericId = Number(profile.id);
       const data =
-        id && !String(id).startsWith("demo-")
-          ? await postJSON(`${API.peternak}/${encodeURIComponent(id)}`, payload, "PUT")
+        Number.isFinite(numericId) && numericId > 0
+          ? await postJSON(API.peternak, { id: numericId, ...payload }, "PUT")
           : await postJSON(API.peternak, payload);
       const saved = data?.peternak || data?.data || data;
-      const next = {
+      const next = withPeternakCounts({
         ...profile,
         ...payload,
         ...(saved && typeof saved === "object" ? saved : {}),
         id: saved?.id ?? profile.id,
         demo: false
-      };
+      });
+      persistLocal({ ...next, jumlah_sapi_potong: beef, jumlah_sapi_perah: dairy });
       state.peternakProfile = next;
       state.peternakProfileSource = "api";
       return { profile: next, source: "api" };
     } catch (error) {
       if (!isFallbackError(error)) throw error;
 
-      const stored = readLocalList(PETERNAK_STORAGE_KEY, []);
-      const record = {
+      const record = withPeternakCounts({
         ...profile,
         ...payload,
         id: profile.id || `local-peternak-${Date.now()}`,
+        jumlah_sapi_potong: beef,
+        jumlah_sapi_perah: dairy,
         updated_at: new Date().toISOString(),
         demo: true
-      };
-      const index = stored.findIndex(
-        (item) =>
-          String(item.username || "").toLowerCase() ===
-            String(profile.username || "").toLowerCase() &&
-          String(item.unit_id || "") === String(record.unit_id || "")
-      );
-      if (index >= 0) stored[index] = record;
-      else stored.push(record);
-      writeLocalList(PETERNAK_STORAGE_KEY, stored);
+      });
+      persistLocal(record);
 
       state.peternakProfile = record;
       state.peternakProfileSource = "local";
@@ -2729,12 +2831,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         raw.tanggal ?? raw.tanggal_laporan ?? raw.created_at ?? ""
       ).slice(0, 10),
       peternak:
-        raw.peternak ?? raw.nama_peternak ?? raw.nama ?? raw.username ?? "Peternak",
+        raw.peternak ??
+        raw.peternak_nama ??
+        raw.nama_peternak ??
+        raw.nama ??
+        raw.username ??
+        "Peternak",
       desa: raw.desa ?? raw.nama_desa ?? "-",
       unit_id: unitId,
       kecamatan: raw.kecamatan ?? raw.unit_nama ?? unitNameById(unitId),
       jenis_sapi: normalizeJenisSapi(raw.jenis_sapi ?? raw.jenis_ternak),
-      jumlah_terinfeksi: Number(raw.jumlah_terinfeksi ?? raw.jumlah ?? 0),
+      jumlah_terinfeksi: Number(
+        raw.jumlah_terinfeksi ?? raw.jumlah_sapi_sakit ?? raw.jumlah ?? 0
+      ),
       gejala: raw.gejala ?? raw.gejala_utama ?? "-",
       status,
       catatan: raw.catatan ?? "",
@@ -3032,17 +3141,21 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     try {
       const profile = state.peternakProfile || (await loadPeternakProfile());
+      const numericPeternakId = Number(profile.id);
       const payload = {
         tanggal,
         unit_id: profile.unit_id || state.auth?.unit_id || null,
-        desa: profile.desa || desaForUnit(profile.unit_id),
-        jenis_sapi: jenisSapi,
+        desa: profile.desa || desaForUnit(profile.unit_id || state.auth?.unit_id),
+        jenis_sapi: jenisSapi === "sapi_perah" ? "perah" : "potong",
         jumlah_terinfeksi: jumlah,
         gejala,
         catatan,
         peternak: profile.nama || state.auth?.nama || null,
         username: state.auth?.username || null
       };
+      if (Number.isFinite(numericPeternakId) && numericPeternakId > 0) {
+        payload.peternak_id = numericPeternakId;
+      }
 
       const result = await submitDiseaseReport(payload);
       setFormMessage(
@@ -3160,6 +3273,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     window.setTimeout(() => document.getElementById("vaksinasi-jumlah")?.focus(), 50);
   }
 
+  function hitungCakupanVaksinasi(unitId, jenisSapi, jumlahDosis) {
+    const feature = (state.features || []).find(
+      (item) =>
+        String(item.properties?.unit_id || item.properties?._unitKey) ===
+        String(unitId)
+    );
+    const properties = feature?.properties || {};
+    const suffix = jenisSapi === "sapi_perah" ? "perah" : "potong";
+    const population = Number(
+      properties[`populasi_sapi_${suffix}`] ?? properties.populasi_sapi ?? 0
+    );
+    const current = Number(
+      properties[`cakupan_vaksin_${suffix}_pct`] ??
+        properties.cakupan_vaksin_pct ??
+        0
+    );
+    if (!Number.isFinite(population) || population <= 0) {
+      return Number.isFinite(current) ? current : 0;
+    }
+    const tambahan = (Math.max(0, Number(jumlahDosis) || 0) / population) * 100;
+    return Math.min(100, Math.max(0, current + tambahan));
+  }
+
   async function handleVaksinasiSubmit(event) {
     event.preventDefault();
     if (!getCapabilities(state.auth?.role).inputVaccination) {
@@ -3204,6 +3340,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         jenis_sapi: jenisSapi,
         jenis_vaksin: jenisVaksin,
         jumlah_tervaksin: jumlah,
+        cakupan_vaksin_pct: Number(
+          hitungCakupanVaksinasi(unitId, jenisSapi, jumlah).toFixed(1)
+        ),
         catatan
       };
 
@@ -4198,6 +4337,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       state.features = features;
       state.periode =
         prepared.metadata?.periode || (source === "v1" ? periode : null) || null;
+
+      if (
+        !state.peternakTotalsByJenis ||
+        state.peternakTotalsScope !== (getAuthScopeUnitId() || "__all__")
+      ) {
+        try {
+          await loadPeternakList();
+        } catch (error) {
+          console.warn("[SDSS] Daftar peternak gagal dimuat:", error.message);
+        }
+        if (token !== state.loadToken) return;
+      }
 
       renderMap(features, prepared.metadata);
       populateDropdown(features);
