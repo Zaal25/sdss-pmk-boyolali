@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from flask import Flask, Response, jsonify, render_template, request, session
+from werkzeug.security import check_password_hash
 
 # Pastikan folder src dikenali oleh resolver Python
 SRC_DIR = Path(__file__).resolve().parent
@@ -17,10 +18,14 @@ if str(SRC_DIR) not in sys.path:
 try:
     from database import (
         ambil_kasus, ambil_kasus_unit_periode, ambil_kriteria,
-        ambil_pengguna, ambil_semua_pengguna, catat_log_audit,
+        ambil_pengguna, ambil_peternak_by_user, ambil_semua_pengguna,
+        catat_log_audit, daftar_laporan_penyakit, daftar_pengguna_baru,
+        daftar_peternak, daftar_populasi, daftar_vaksinasi,
         fetch_pmk_records, fetch_zonasi_geojson_postgis, init_database,
-        simpan_kasus, simpan_kriteria_bobot, simpan_pengguna_batch,
-        verifikasi_kasus,
+        simpan_kasus, simpan_kriteria_bobot, simpan_laporan_penyakit,
+        simpan_pengguna_batch, simpan_peternak, simpan_populasi_jenis,
+        simpan_vaksinasi_laporan, update_peternak, verifikasi_kasus,
+        verifikasi_laporan_penyakit,
     )
     HAS_DB_MODULE = True
 except ImportError:
@@ -29,6 +34,11 @@ except ImportError:
     simpan_kasus = verifikasi_kasus = None
     ambil_kasus_unit_periode = ambil_kriteria = ambil_semua_pengguna = None
     simpan_kriteria_bobot = simpan_pengguna_batch = None
+    daftar_laporan_penyakit = daftar_pengguna_baru = daftar_peternak = None
+    daftar_populasi = daftar_vaksinasi = None
+    simpan_laporan_penyakit = simpan_peternak = simpan_populasi_jenis = None
+    simpan_vaksinasi_laporan = verifikasi_laporan_penyakit = None
+    ambil_peternak_by_user = update_peternak = None
 
 try:
     from models.predict import FEATURE_COLS, get_ai_engine, predict_and_explain
@@ -88,6 +98,8 @@ def load_pmk_data(periode: str = "2026-11"):
                     "kode_kec": row["kode_kec"],
                     "kecamatan": row["kecamatan"],
                     "populasi_sapi": int(row["populasi_sapi"]),
+                    "sapi_perah": int(row.get("sapi_perah", 0)),
+                    "sapi_potong": int(row.get("sapi_potong", 0)),
                     "kasus_pmk": int(row["kasus_pmk"]),
                     "cakupan_vaksin_pct": int(row["cakupan_vaksin_pct"]),
                     "curah_hujan_mm": int(row["curah_hujan_mm"]),
@@ -135,7 +147,8 @@ def finalisasi_kelas(props: dict, source: str) -> tuple:
 DATASET_PATH = BASE_DIR / "data" / "processed" / "data_pmk_boyolali_multi_periode.csv"
 
 
-def catat_audit(aksi: str, rincian: dict = None):
+def catat_audit(aksi: str, rincian: dict | None = None,
+                username: str | None = None):
     """Tulis log_audit untuk aksi pengguna yang sedang aktif (best-effort)."""
     if not catat_log_audit:
         return
@@ -143,7 +156,7 @@ def catat_audit(aksi: str, rincian: dict = None):
     catat_log_audit(
         aksi,
         rincian or {},
-        user.get("username"),
+        username or user.get("username"),
         request.remote_addr,
     )
 
@@ -152,7 +165,7 @@ def user_aktif() -> dict:
     return session.get("user") or {}
 
 
-def punya_akses(peran_diizinkan, izin: str = None):
+def punya_akses(peran_diizinkan, izin: str | None = None):
     """Cek session login + role/permission. Mengembalikan user atau None."""
     user = user_aktif()
     if not user.get("username"):
@@ -348,9 +361,12 @@ def get_periode():
 def get_zonasi_v1():
     """
     Endpoint utama zonasi peta WebGIS (FeatureCollection GeoJSON lengkap).
-    Mendukung query parameter: ?periode=YYYY-MM
+    Mendukung query parameter: ?periode=YYYY-MM &jenis_sapi=potong|perah
     """
     periode = request.args.get("periode", "2026-11")
+    jenis_sapi, err = jenis_sapi_dari_request()
+    if err:
+        return err
 
     if not SPATIAL_FILE.exists():
         return jsonify({"error": "File batas spasial tidak ditemukan"}), 404
@@ -368,6 +384,9 @@ def get_zonasi_v1():
         matched = pmk_data.get(kode) or pmk_data.get(nama)
         if matched:
             props.update(matched)
+            if jenis_sapi:
+                props["populasi_sapi"] = jumlah_sapi_jenis(matched, jenis_sapi)
+                props["jenis_sapi"] = jenis_sapi
             if HAS_AI_MODULE:
                 ai_res = predict_and_explain(matched)
                 if ai_res:
@@ -388,7 +407,8 @@ def get_zonasi_v1():
                 "kepadatan_ternak_km2": 0,
                 "risk_score": 0.0,
                 "risk_level": "Rendah",
-                "faktor_penjelas_xai": "Data historis belum tersedia."
+                "faktor_penjelas_xai": "Data historis belum tersedia.",
+                "jenis_sapi": jenis_sapi or "campuran"
             })
 
         # Standarisasi Kontrak Resmi Cetak Biru (Lampiran B)
@@ -413,6 +433,9 @@ def get_zonasi_v1():
         props["risk_level"] = kelas_4
         props["risk_score"] = skor
 
+        # Field per jenis sapi untuk tampilan (tidak mengubah skor/zona)
+        sisipkan_field_per_jenis(props)
+
     # Bungkus dengan metadata resmi
     response_payload = {
         "type": "FeatureCollection",
@@ -420,6 +443,7 @@ def get_zonasi_v1():
             "periode": periode,
             "total_unit": len(geojson.get("features", [])),
             "jenis_unit": "kecamatan",
+            "jenis_sapi": jenis_sapi or "campuran",
             "ambang_kelas": {
                 "Rendah": [0.00, 0.25],
                 "Sedang": [0.25, 0.50],
@@ -438,19 +462,27 @@ def get_zonasi_v1():
 @app.route("/api/v1/wilayah", methods=["GET"])
 def get_wilayah_v1():
     """Mengembalikan daftar master 22 unit wilayah (kecamatan)."""
+    jenis_sapi, err = jenis_sapi_dari_request()
+    if err:
+        return err
     pmk_data, _ = load_pmk_data()
     unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
-    
+
     wilayah_list = []
     for r in sorted(unique_records, key=lambda x: x["kode_kec"]):
-        wilayah_list.append({
+        item = {
             "unit_id": r["kode_kec"],
             "nama": r["kecamatan"],
             "jenis_unit": "kecamatan"
-        })
+        }
+        if jenis_sapi:
+            item["jenis_sapi"] = jenis_sapi
+            item["populasi_sapi"] = jumlah_sapi_jenis(r, jenis_sapi)
+        wilayah_list.append(item)
     return jsonify({
         "total": len(wilayah_list),
         "jenis_unit": "kecamatan",
+        "jenis_sapi": jenis_sapi or "campuran",
         "data": wilayah_list
     })
 
@@ -459,12 +491,26 @@ def get_wilayah_v1():
 def get_summary_v1():
     """Ringkasan statistik Kabupaten Boyolali dengan distribusi 4 Zona."""
     periode = request.args.get("periode", "2026-11")
+    jenis_sapi, err = jenis_sapi_dari_request()
+    if err:
+        return err
     pmk_data, source = load_pmk_data(periode)
     unique_records = [v for k, v in pmk_data.items() if "." in str(k)]
 
-    total_populasi = sum(int(r.get("populasi_sapi", 0)) for r in unique_records)
+    if jenis_sapi:
+        total_populasi = sum(jumlah_sapi_jenis(r, jenis_sapi) for r in unique_records)
+    else:
+        total_populasi = sum(int(r.get("populasi_sapi", 0)) for r in unique_records)
     total_kasus = sum(int(r.get("kasus_pmk", 0)) for r in unique_records)
     avg_vaksin = sum(float(r.get("cakupan_vaksin_pct", 0)) for r in unique_records) / (len(unique_records) or 1)
+
+    # Rincian per jenis sapi (display-only; tidak mengubah skor/zona)
+    total_perah = sum(int(r.get("sapi_perah", 0) or 0) for r in unique_records)
+    total_potong = sum(int(r.get("sapi_potong", 0) or 0) for r in unique_records)
+    total_semua = total_perah + total_potong
+    porsi_perah = (total_perah / total_semua) if total_semua else 0.0
+    kasus_perah = int(round(total_kasus * porsi_perah))
+    kasus_potong = max(0, total_kasus - kasus_perah)
 
     counts = {"Rendah": 0, "Sedang": 0, "Tinggi": 0, "Sangat Tinggi": 0}
     for r in unique_records:
@@ -478,6 +524,17 @@ def get_summary_v1():
         "total_kasus_pmk": total_kasus,
         "rata_cakupan_vaksin": round(avg_vaksin, 1),
         "data_source": source,
+        "jenis_sapi": jenis_sapi or "campuran",
+        "total_populasi_sapi_perah": total_perah,
+        "total_populasi_sapi_potong": total_potong,
+        "total_kasus_pmk_perah": kasus_perah,
+        "total_kasus_pmk_potong": kasus_potong,
+        "rata_cakupan_vaksin_perah": round(avg_vaksin, 1),
+        "rata_cakupan_vaksin_potong": round(avg_vaksin, 1),
+        "catatan_per_jenis": (
+            "Kasus per jenis dialokasikan proporsional dari pangsa populasi "
+            "(data simulasi); kelas zona tetap berlaku untuk unit kecamatan."
+        ),
         "zonasi_4_kelas": {
             "sangat_tinggi": counts["Sangat Tinggi"],
             "tinggi": counts["Tinggi"],
@@ -491,12 +548,123 @@ def get_summary_v1():
 _CASES_CACHE = []
 
 ROLE_PERMISSIONS = {
-    "kepala_dinas": ["view_all", "view_peta", "view_rekomendasi", "approve_rekomendasi", "view_summary"],
-    "admin": ["view_all", "manage_data", "manage_users", "input_kasus", "view_peta", "view_rekomendasi"],
-    "petugas_puskeswan": ["view_assigned", "input_kasus", "view_peta", "view_rekomendasi"],
+    "kepala_dinas": [
+        "view_all", "view_peta", "view_rekomendasi", "approve_rekomendasi", "view_summary",
+    ],
+    "admin": [
+        "view_all", "manage_data", "manage_users", "input_kasus", "view_peta",
+        "view_rekomendasi", "input_populasi", "lapor_penyakit",
+        "lapor_vaksinasi", "verifikasi_laporan",
+    ],
+    "petugas_puskeswan": [
+        "view_assigned", "input_kasus", "view_peta", "view_rekomendasi",
+        "lapor_vaksinasi", "verifikasi_laporan",
+    ],
     "analis_data": ["view_all", "export_dataset", "train_model", "view_peta"],
-    "peternak": ["view_summary", "view_peta_ringkas"]
+    "peternak": [
+        "view_summary", "view_peta_ringkas", "input_populasi", "lapor_penyakit",
+    ],
 }
+
+JENIS_SAPI_VALID = ("potong", "perah")
+# Alias yang dikirim frontend (Rijal) maupun format lama
+JENIS_SAPI_ALIAS = {
+    "potong": "potong",
+    "sapi_potong": "potong",
+    "sapi potong": "potong",
+    "perah": "perah",
+    "sapi_perah": "perah",
+    "sapi perah": "perah",
+}
+
+
+def normalisasi_jenis_sapi(nilai) -> str | None:
+    """Normalisasi 'potong'/'perah'/'sapi_potong'/'sapi_perah' menjadi potong|perah."""
+    teks = str(nilai or "").strip().lower().replace("-", "_")
+    return JENIS_SAPI_ALIAS.get(teks)
+
+
+def jenis_sapi_dari_request():
+    """Ambil & validasi filter ?jenis_sapi=potong|perah (atau sapi_potong|sapi_perah)."""
+    mentah = request.args.get("jenis_sapi", "").strip()
+    if not mentah:
+        return None, None
+    nilai = normalisasi_jenis_sapi(mentah)
+    if not nilai:
+        return None, (jsonify({
+            "success": False,
+            "error": "jenis_sapi harus 'potong'/'perah' atau 'sapi_potong'/'sapi_perah'",
+        }), 400)
+    return nilai, None
+
+
+def jumlah_sapi_jenis(rec: dict, jenis_sapi: str) -> int:
+    """Ambil jumlah sapi sesuai jenis dari baris data (DB/CSV)."""
+    kunci = f"sapi_{jenis_sapi}"
+    nilai = rec.get(kunci)
+    if nilai in (None, ""):
+        nilai = rec.get("populasi_sapi", 0)
+    try:
+        return max(0, int(float(nilai or 0)))
+    except (ValueError, TypeError):
+        return 0
+
+
+def status_vaksinasi(cakupan_pct) -> str:
+    """Status ringkas cakupan vaksinasi: >=80% Sudah, >=50% Sebagian, selainnya Belum."""
+    try:
+        pct = float(cakupan_pct or 0)
+    except (ValueError, TypeError):
+        pct = 0.0
+    if pct >= 80:
+        return "Sudah"
+    if pct >= 50:
+        return "Sebagian"
+    return "Belum"
+
+
+def sisipkan_field_per_jenis(props: dict) -> None:
+    """
+    Tambahkan alias field per jenis sapi untuk kebutuhan tampilan frontend.
+
+    Hanya untuk DISPLAY (KPI/filter). Tidak mengubah skor komposit, AHP/SAW,
+    maupun kelas zona yang sudah dihitung backend (`kelas_zona` tetap otoritatif).
+
+    Catatan: jumlah kasus per jenis belum dicatat terpisah di lapangan, sehingga
+    dialokasikan proporsional menurut pangsa populasi (data simulasi).
+    """
+    try:
+        perah = max(0, int(props.get("sapi_perah") or 0))
+    except (ValueError, TypeError):
+        perah = 0
+    try:
+        potong = max(0, int(props.get("sapi_potong") or 0))
+    except (ValueError, TypeError):
+        potong = 0
+    total = perah + potong
+    porsi_perah = (perah / total) if total else 0.0
+    porsi_potong = (potong / total) if total else 0.0
+
+    try:
+        kasus = max(0, int(props.get("kasus_pmk", props.get("jumlah_terinfeksi", 0)) or 0))
+    except (ValueError, TypeError):
+        kasus = 0
+    cakupan = props.get("cakupan_vaksin_pct", 0) or 0
+
+    props["populasi_sapi_perah"] = perah
+    props["populasi_sapi_potong"] = potong
+    props["pangsa_populasi_perah_pct"] = round(porsi_perah * 100, 1)
+    props["pangsa_populasi_potong_pct"] = round(porsi_potong * 100, 1)
+    for jenis, porsi in (("perah", porsi_perah), ("potong", porsi_potong)):
+        alokasi = int(round(kasus * porsi))
+        props[f"kasus_pmk_{jenis}"] = alokasi
+        props[f"jumlah_terinfeksi_{jenis}"] = alokasi
+        props[f"cakupan_vaksin_{jenis}_pct"] = cakupan
+        props[f"status_vaksinasi_{jenis}"] = status_vaksinasi(cakupan)
+    props["catatan_per_jenis"] = (
+        "Kasus per jenis dialokasikan proporsional dari pangsa populasi "
+        "(data simulasi); kelas zona tetap berlaku untuk unit kecamatan."
+    )
 
 @app.route("/api/v1/kasus", methods=["GET", "POST"])
 def manage_kasus():
@@ -609,57 +777,140 @@ def verifikasi_kasus_endpoint(kasus_id):
 
 @app.route("/api/v1/auth/login", methods=["POST"])
 def auth_login():
-    """Autentikasi role-based sederhana (RBAC 5 Role). Set cookie session otomatis."""
+    """Login asli: username + password dicocokkan dengan password_hash di DB."""
     payload = request.get_json(silent=True) or {}
-    role = (payload.get("role") or "").lower().strip()
-    username = payload.get("username", role)
-    unit_id = payload.get("unit_id", "33.09.01" if role in ["petugas_puskeswan", "peternak"] else None)
+    username = str(payload.get("username") or "").strip()
+    password = str(payload.get("password") or "")
 
-    roles_valid = [
-        "kepala_dinas",
-        "admin",
-        "petugas_puskeswan",
-        "analis_data",
-        "peternak"
-    ]
-
-    # Cek pengguna di PostGIS; jika tidak ada, pakai mode demo peran
-    db_user = None
-    mode = "demo"
-    if ambil_pengguna:
-        db_user = ambil_pengguna(str(username))
-        if db_user:
-            mode = "database"
-            role = str(db_user.get("peran") or role).lower().strip()
-            unit_id = db_user.get("unit_id") or unit_id
-            nama = db_user.get("nama_lengkap") or str(username)
-        else:
-            nama = str(username).replace("_", " ").title()
-    else:
-        nama = str(username).replace("_", " ").title()
-
-    if role not in roles_valid:
+    if not username or not password:
         return jsonify({
-            "success": False,
-            "error": f"Role '{role}' tidak valid. Pilihan: {', '.join(roles_valid)}"
+            "success": False, "error": "username dan password wajib diisi"
         }), 400
+    if not ambil_pengguna:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    db_user = ambil_pengguna(username)
+    hash_tersimpan = str((db_user or {}).get("password_hash") or "")
+    try:
+        cocok = (
+            bool(db_user) and bool(hash_tersimpan)
+            and check_password_hash(hash_tersimpan, password)
+        )
+    except (ValueError, TypeError):
+        cocok = False
+
+    if not cocok:
+        catat_audit(
+            "LOGIN_GAGAL",
+            {"username": username, "alasan": "kredensial tidak cocok"},
+            username=username,
+        )
+        return jsonify({
+            "success": False, "error": "Username atau password salah"
+        }), 401
+    if not (db_user or {}).get("is_active", True):
+        return jsonify({
+            "success": False, "error": "Akun tidak aktif"
+        }), 401
+
+    role = str(db_user.get("peran") or "").lower().strip()
+    if role not in ROLE_PERMISSIONS:
+        return jsonify({
+            "success": False, "error": f"Peran '{role}' tidak dikenal"
+        }), 403
 
     user_info = {
-        "id": (db_user or {}).get("id"),
-        "username": username,
+        "id": db_user.get("id"),
+        "username": db_user.get("username"),
         "role": role,
-        "nama": nama,
-        "unit_id": unit_id,
-        "mode": mode,
-        "permissions": ROLE_PERMISSIONS.get(role, [])
+        "nama": db_user.get("nama_lengkap") or username,
+        "unit_id": db_user.get("unit_id"),
+        "permissions": list(ROLE_PERMISSIONS[role]),
     }
     session["user"] = user_info
-    catat_audit("LOGIN", {"username": username, "role": role, "mode": mode})
+    catat_audit(
+        "LOGIN",
+        {"username": user_info["username"], "role": role},
+        username=user_info["username"],
+    )
     return jsonify({
         "success": True,
-        "message": f"Login berhasil sebagai {role} ({mode})",
-        "user": user_info
+        "message": f"Login berhasil sebagai {role}",
+        "user": user_info,
     })
+
+
+@app.route("/api/v1/auth/register", methods=["POST"])
+def auth_register():
+    """Registrasi akun baru (hanya peternak & petugas_puskeswan)."""
+    payload = request.get_json(silent=True) or {}
+    username = str(payload.get("username") or "").strip()
+    password = str(payload.get("password") or "")
+    role = str(payload.get("role") or "").strip().lower()
+    nama = str(payload.get("nama") or username).strip()
+    unit_id = payload.get("unit_id") or None
+    if unit_id is not None:
+        unit_id = str(unit_id).strip() or None
+
+    if not username or not password:
+        return jsonify({
+            "success": False, "error": "username dan password wajib diisi"
+        }), 400
+    if len(password) < 6:
+        return jsonify({
+            "success": False, "error": "password minimal 6 karakter"
+        }), 400
+    if role not in ("peternak", "petugas_puskeswan"):
+        return jsonify({
+            "success": False,
+            "error": "Registrasi hanya untuk role peternak atau petugas_puskeswan",
+        }), 400
+    if not daftar_pengguna_baru:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    if ambil_pengguna and ambil_pengguna(username):
+        return jsonify({
+            "success": False, "error": "Username sudah terdaftar"
+        }), 409
+
+    pengguna = daftar_pengguna_baru(username, password, role, nama, unit_id)
+    if not pengguna:
+        return jsonify({
+            "success": False, "error": "Gagal membuat akun (peran/unit_id tidak valid)"
+        }), 400
+
+    profil = None
+    if role == "peternak" and simpan_peternak:
+        profil = simpan_peternak({
+            "user_id": pengguna.get("id"),
+            "nama": nama,
+            "desa": payload.get("desa"),
+            "unit_id": unit_id,
+            "jenis_sapi": payload.get("jenis_sapi", "campuran"),
+            "jumlah_sapi": payload.get("jumlah_sapi", 0),
+        })
+
+    catat_audit(
+        "REGISTER",
+        {"username": username, "role": role, "unit_id": unit_id},
+        username=username,
+    )
+    return jsonify({
+        "success": True,
+        "message": "Akun berhasil dibuat",
+        "user": {
+            "id": pengguna.get("id"),
+            "username": pengguna.get("username"),
+            "nama": pengguna.get("nama_lengkap"),
+            "role": role,
+            "unit_id": unit_id,
+        },
+        "peternak": profil,
+    }), 201
 
 
 @app.route("/api/v1/auth/me", methods=["GET"])
@@ -686,6 +937,397 @@ def auth_logout():
     catat_audit("LOGOUT", {"username": user_aktif().get("username")})
     session.clear()
     return jsonify({"success": True, "message": "Logout berhasil, session telah dihapus"})
+
+
+# =====================================================================
+# N8-N11 - PETERNAK, POPULASI, LAPORAN PENYAKIT & VAKSINASI
+# =====================================================================
+
+@app.route("/api/v1/peternak/me", methods=["GET"])
+def get_peternak_me():
+    """Profil peternak milik akun yang sedang login (kontrak frontend Rijal)."""
+    user = punya_akses(
+        ["peternak", "petugas_puskeswan", "admin", "kepala_dinas", "analis_data"]
+    )
+    if not user:
+        return tolak_akses()
+    if not ambil_peternak_by_user:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+    profil = ambil_peternak_by_user(user.get("id"))
+    if not profil:
+        return jsonify({
+            "success": False,
+            "error": "Profil peternak belum terdaftar untuk akun ini",
+        }), 404
+    return jsonify({"success": True, "data": profil})
+
+
+@app.route("/api/v1/peternak", methods=["GET", "POST", "PUT"])
+def manage_peternak():
+    """Daftar/tambah/ubah peternak (lengkap dengan desa & jenis sapi)."""
+    if request.method == "GET":
+        jenis_sapi, err = jenis_sapi_dari_request()
+        if err:
+            return err
+        unit_id = request.args.get("unit_id", "").strip() or None
+        data = daftar_peternak(unit_id, jenis_sapi) if daftar_peternak else []
+        return jsonify({
+            "total": len(data),
+            "jenis_sapi": jenis_sapi or "campuran",
+            "data": data,
+        })
+
+    if request.method == "PUT":
+        user = punya_akses(
+            ["admin", "petugas_puskeswan", "peternak"], izin="input_populasi"
+        )
+        if not user:
+            return tolak_akses()
+        if not update_peternak:
+            return jsonify({
+                "success": False, "error": "Modul database tidak tersedia"
+            }), 503
+
+        payload = request.get_json(silent=True) or {}
+        target_id = payload.get("id")
+        if user["role"] == "peternak":
+            profil = ambil_peternak_by_user(user.get("id")) if ambil_peternak_by_user else None
+            if not profil:
+                return jsonify({
+                    "success": False,
+                    "error": "Profil peternak belum terdaftar untuk akun ini",
+                }), 404
+            target_id = profil.get("id")
+            unit_saya = str(user.get("unit_id") or "").strip()
+            if payload.get("unit_id") and unit_saya and str(payload["unit_id"]).strip() != unit_saya:
+                return tolak_akses()
+            payload.pop("unit_id", None)  # peternak tidak boleh memindah unit
+
+        try:
+            target_id = int(target_id)
+        except (ValueError, TypeError):
+            return jsonify({
+                "success": False, "error": "id peternak wajib diisi/valid"
+            }), 400
+        if payload.get("jenis_sapi") is not None:
+            payload["jenis_sapi"] = (
+                normalisasi_jenis_sapi(payload.get("jenis_sapi")) or "campuran"
+            )
+
+        row = update_peternak(target_id, payload)
+        if not row:
+            return jsonify({
+                "success": False,
+                "error": f"Peternak {target_id} tidak ditemukan",
+            }), 404
+        catat_audit(
+            "UPDATE_PETERNAK",
+            {"id": row.get("id"), "unit_id": row.get("unit_id")},
+            username=user.get("username"),
+        )
+        return jsonify({"success": True, "data": row})
+
+    user = punya_akses(
+        ["admin", "petugas_puskeswan", "peternak"], izin="input_populasi"
+    )
+    if not user:
+        return tolak_akses()
+    if not simpan_peternak:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    if user["role"] == "peternak":
+        unit_saya = str(user.get("unit_id") or "").strip()
+        if not unit_saya:
+            return tolak_akses()
+        if payload.get("unit_id") and str(payload["unit_id"]).strip() != unit_saya:
+            return tolak_akses()
+        payload["unit_id"] = unit_saya
+        payload.setdefault("user_id", user.get("id"))
+    if not str(payload.get("nama") or "").strip():
+        return jsonify({"success": False, "error": "nama peternak wajib diisi"}), 400
+    if payload.get("jenis_sapi") is not None:
+        payload["jenis_sapi"] = (
+            normalisasi_jenis_sapi(payload.get("jenis_sapi")) or "campuran"
+        )
+
+    row = simpan_peternak(payload)
+    if not row:
+        return jsonify({
+            "success": False, "error": "Gagal menyimpan peternak (unit_id tidak valid)"
+        }), 400
+    catat_audit(
+        "TAMBAH_PETERNAK",
+        {"id": row.get("id"), "unit_id": row.get("unit_id")},
+        username=user.get("username"),
+    )
+    return jsonify({"success": True, "data": row}), 201
+
+
+@app.route("/api/v1/peternak/populasi", methods=["GET", "POST"])
+def manage_populasi_peternak():
+    """Input & baca populasi sapi per kecamatan (perah / potong)."""
+    if request.method == "GET":
+        periode = request.args.get("periode", "2026-11").strip()
+        jenis_sapi, err = jenis_sapi_dari_request()
+        if err:
+            return err
+        data = daftar_populasi(periode) if daftar_populasi else []
+        if jenis_sapi:
+            for r in data:
+                r["jenis_sapi"] = jenis_sapi
+                r["populasi_sapi"] = int(r.get(f"sapi_{jenis_sapi}") or 0)
+        return jsonify({
+            "periode": periode,
+            "jenis_sapi": jenis_sapi or "campuran",
+            "total": len(data),
+            "data": data,
+        })
+
+    user = punya_akses(
+        ["admin", "petugas_puskeswan", "peternak"], izin="input_populasi"
+    )
+    if not user:
+        return tolak_akses()
+    if not simpan_populasi_jenis:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    unit_id = str(payload.get("unit_id") or user.get("unit_id") or "").strip()
+    if user["role"] == "peternak":
+        unit_saya = str(user.get("unit_id") or "").strip()
+        if not unit_saya or (unit_id and unit_id != unit_saya):
+            return tolak_akses()
+        unit_id = unit_saya
+    jenis_sapi = normalisasi_jenis_sapi(payload.get("jenis_sapi"))
+    if not unit_id or not jenis_sapi:
+        return jsonify({
+            "success": False,
+            "error": "unit_id dan jenis_sapi (potong|perah) wajib diisi",
+        }), 400
+    try:
+        jumlah_sapi = max(0, int(payload.get("jumlah_sapi") or 0))
+    except (ValueError, TypeError):
+        return jsonify({"success": False, "error": "jumlah_sapi harus angka"}), 400
+
+    periode = str(payload.get("periode") or datetime.now().strftime("%Y-%m")).strip()
+    row = simpan_populasi_jenis(unit_id, periode, jenis_sapi, jumlah_sapi)
+    if not row:
+        return jsonify({
+            "success": False, "error": "Gagal menyimpan populasi (unit_id tidak valid)"
+        }), 400
+    catat_audit(
+        "INPUT_POPULASI",
+        {"unit_id": unit_id, "jenis_sapi": jenis_sapi, "jumlah_sapi": jumlah_sapi},
+        username=user.get("username"),
+    )
+    return jsonify({"success": True, "data": row}), 201
+
+
+@app.route("/api/v1/laporan-penyakit", methods=["GET", "POST"])
+def manage_laporan_penyakit():
+    """Daftar/kirim laporan sapi sakit (status awal: Diajukan)."""
+    if request.method == "GET":
+        unit_id = request.args.get("unit_id", "").strip() or None
+        status = request.args.get("status", "").strip() or None
+        data = daftar_laporan_penyakit(unit_id, status) if daftar_laporan_penyakit else []
+        return jsonify({"total": len(data), "data": data})
+
+    user = punya_akses(
+        ["peternak", "petugas_puskeswan", "admin"], izin="lapor_penyakit"
+    )
+    if not user:
+        return tolak_akses()
+    if not simpan_laporan_penyakit:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+
+    # Alias payload frontend Rijal: jumlah_terinfeksi -> jumlah_sapi_sakit
+    if payload.get("jumlah_sapi_sakit") in (None, "") and payload.get("jumlah_terinfeksi") not in (None, ""):
+        payload["jumlah_sapi_sakit"] = payload.get("jumlah_terinfeksi")
+
+    peternak_id = payload.get("peternak_id")
+    if not peternak_id and user["role"] == "peternak":
+        profil = ambil_peternak_by_user(user.get("id")) if ambil_peternak_by_user else None
+        if not profil and simpan_peternak:
+            # Akun peternak lama belum punya profil: buat otomatis agar bisa melapor
+            profil = simpan_peternak({
+                "user_id": user.get("id"),
+                "nama": user.get("nama") or user.get("username"),
+                "desa": payload.get("desa"),
+                "unit_id": user.get("unit_id"),
+                "jenis_sapi": payload.get("jenis_sapi", "campuran"),
+                "jumlah_sapi": 0,
+            })
+        peternak_id = profil.get("id") if profil else None
+        if not payload.get("unit_id") and profil:
+            payload["unit_id"] = profil.get("unit_id")
+    try:
+        peternak_id = int(peternak_id)
+    except (ValueError, TypeError):
+        return jsonify({
+            "success": False, "error": "peternak_id wajib diisi/valid"
+        }), 400
+
+    unit_id = str(payload.get("unit_id") or user.get("unit_id") or "").strip()
+    if user["role"] == "peternak":
+        unit_saya = str(user.get("unit_id") or "").strip()
+        if not unit_saya or (unit_id and unit_id != unit_saya):
+            return tolak_akses()
+        unit_id = unit_saya
+    if not unit_id:
+        return jsonify({"success": False, "error": "unit_id wajib diisi"}), 400
+
+    tanggal = str(payload.get("tanggal") or datetime.now().strftime("%Y-%m-%d"))
+    try:
+        jumlah_sakit = max(0, int(payload.get("jumlah_sapi_sakit") or 0))
+    except (ValueError, TypeError):
+        return jsonify({
+            "success": False, "error": "jumlah_sapi_sakit harus angka"
+        }), 400
+
+    jenis_sapi_laporan = normalisasi_jenis_sapi(payload.get("jenis_sapi")) or "campuran"
+    row = simpan_laporan_penyakit(
+        peternak_id, unit_id, tanggal, jumlah_sakit, user.get("username") or "",
+        jenis_sapi_laporan,
+        str(payload.get("gejala") or ""),
+        str(payload.get("catatan") or ""),
+    )
+    if not row:
+        return jsonify({
+            "success": False,
+            "error": "Gagal menyimpan laporan (peternak_id/unit_id tidak valid)",
+        }), 400
+    catat_audit(
+        "LAPOR_PENYAKIT",
+        {"id": row.get("id"), "unit_id": unit_id},
+        username=user.get("username"),
+    )
+    return jsonify({"success": True, "data": row}), 201
+
+
+@app.route(
+    "/api/v1/laporan-penyakit/<int:laporan_id>/verifikasi", methods=["POST"]
+)
+def verifikasi_laporan_endpoint(laporan_id):
+    """Verifikasi/tolak laporan penyakit — khusus petugas puskeswan."""
+    user = punya_akses(
+        ["petugas_puskeswan", "admin", "kepala_dinas"],
+        izin="verifikasi_laporan",
+    )
+    if not user:
+        return tolak_akses()
+    if not verifikasi_laporan_penyakit:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    status = str(payload.get("status") or "Diverifikasi").strip()
+    if status not in ("Diverifikasi", "Ditolak"):
+        return jsonify({
+            "success": False,
+            "error": "status harus 'Diverifikasi' atau 'Ditolak'",
+        }), 400
+
+    row = verifikasi_laporan_penyakit(
+        laporan_id, status, user.get("username") or ""
+    )
+    if not row:
+        return jsonify({
+            "success": False, "error": f"Laporan {laporan_id} tidak ditemukan"
+        }), 404
+    catat_audit(
+        "VERIFIKASI_LAPORAN",
+        {"id": laporan_id, "status": status},
+        username=user.get("username"),
+    )
+    return jsonify({"success": True, "data": row})
+
+
+@app.route("/api/v1/vaksinasi", methods=["GET", "POST"])
+def manage_vaksinasi():
+    """Daftar/kirim laporan vaksinasi (jenis sapi + jenis vaksin)."""
+    if request.method == "GET":
+        unit_id = request.args.get("unit_id", "").strip() or None
+        periode = request.args.get("periode", "").strip() or None
+        data = daftar_vaksinasi(unit_id, periode) if daftar_vaksinasi else []
+        return jsonify({"total": len(data), "data": data})
+
+    user = punya_akses(
+        ["petugas_puskeswan", "admin"], izin="lapor_vaksinasi"
+    )
+    if not user:
+        return tolak_akses()
+    if not simpan_vaksinasi_laporan:
+        return jsonify({
+            "success": False, "error": "Modul database tidak tersedia"
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    unit_id = str(payload.get("unit_id") or user.get("unit_id") or "").strip()
+    if not unit_id:
+        return jsonify({"success": False, "error": "unit_id wajib diisi"}), 400
+
+    # Alias payload frontend Rijal: tanggal (YYYY-MM-DD) -> periode (YYYY-MM)
+    periode_mentah = payload.get("periode") or payload.get("tanggal")
+    if not periode_mentah:
+        periode = datetime.now().strftime("%Y-%m")
+    else:
+        periode = str(periode_mentah).strip()[:7]
+        if len(periode) != 7 or periode[4] != "-":
+            return jsonify({
+                "success": False,
+                "error": "periode harus format YYYY-MM (atau kirim tanggal YYYY-MM-DD)",
+            }), 400
+
+    jenis_sapi_mentah = payload.get("jenis_sapi")
+    if jenis_sapi_mentah in (None, "") or str(jenis_sapi_mentah).strip().lower() == "campuran":
+        jenis_sapi = "campuran"
+    else:
+        jenis_sapi = normalisasi_jenis_sapi(jenis_sapi_mentah)
+        if not jenis_sapi:
+            return jsonify({
+                "success": False,
+                "error": "jenis_sapi harus potong|perah|campuran",
+            }), 400
+    jenis_vaksin = str(payload.get("jenis_vaksin") or "Aftopor").strip()
+
+    # Alias payload frontend Rijal: dosis -> jumlah_tervaksin
+    jumlah_mentah = payload.get("jumlah_tervaksin")
+    if jumlah_mentah in (None, ""):
+        jumlah_mentah = payload.get("dosis")
+    try:
+        jumlah = max(0, int(jumlah_mentah or 0))
+        cakupan = float(payload.get("cakupan_vaksin_pct") or 0)
+    except (ValueError, TypeError):
+        return jsonify({
+            "success": False,
+            "error": "jumlah_tervaksin (atau dosis) dan cakupan_vaksin_pct harus angka",
+        }), 400
+
+    row = simpan_vaksinasi_laporan(
+        unit_id, periode, jumlah, jenis_sapi, jenis_vaksin, cakupan, user.get("id")
+    )
+    if not row:
+        return jsonify({
+            "success": False, "error": "Gagal menyimpan laporan vaksinasi"
+        }), 400
+    catat_audit(
+        "LAPOR_VAKSINASI",
+        {"id": row.get("id"), "unit_id": unit_id, "jenis_sapi": jenis_sapi},
+        username=user.get("username"),
+    )
+    return jsonify({"success": True, "data": row}), 201
 
 
 # =====================================================================
@@ -739,6 +1381,8 @@ def simulasi_what_if_endpoint():
 
     df_baris = pd.DataFrame([ke_numeric(baris)])
     df_ref = pd.DataFrame(referensi) if referensi else df_baris
+    if get_ai_engine is None:
+        return jsonify({"success": False, "error": "Modul AI tidak tersedia"}), 503
     model, _ = get_ai_engine()
     if model is None:
         return jsonify({"success": False, "error": "Model AI belum tersedia"}), 503
@@ -872,7 +1516,10 @@ def ekspor_geojson():
     user = _izin_ekspor()
     if not user:
         return tolak_akses()
-    payload = get_zonasi_v1().get_json()
+    zonasi_res = get_zonasi_v1()
+    if isinstance(zonasi_res, tuple):
+        return zonasi_res
+    payload = zonasi_res.get_json()
     catat_audit("EKSPOR_GEOJSON", {
         "periode": request.args.get("periode", "2026-11"),
         "jumlah_fitur": len(payload.get("features", [])),
@@ -1106,6 +1753,13 @@ def get_rekomendasi_v1():
             for r in baris_kasus
         )
 
+    cakupan_vaksin = (
+        rec.get("cakupan_vaksin_pct")
+        or (baris or {}).get("cakupan_vaksin_pct")
+        or 0
+    )
+    status_vaksin = status_vaksinasi(cakupan_vaksin)
+
     versi_model = "v2.0.0-logreg"
     if info_model_ringkas:
         try:
@@ -1131,6 +1785,8 @@ def get_rekomendasi_v1():
         "tanggal_pembaruan": periode,
         "versi_model": versi_model,
         "status_tindak_lanjut": status_tindak_lanjut(jumlah_kasus, ada_konfirmasi),
+        "status_vaksinasi": status_vaksin,
+        "cakupan_vaksin_pct": round(float(cakupan_vaksin or 0), 1),
     })
 
 

@@ -1,6 +1,13 @@
 import sys
 from pathlib import Path
 
+# Windows console bisa memakai cp1252; paksa UTF-8 agar emoji tidak crash
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 # Tambahkan src ke python path
 src_dir = Path(__file__).resolve().parent / "src"
 sys.path.insert(0, str(src_dir))

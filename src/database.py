@@ -1,6 +1,6 @@
 """
 Modul Database Spasial PostGIS SDSS PMK Boyolali
-Struktur 12 Entitas Relasional & Spasial (Lampiran B Tabel 22 Dokumen Cetak Biru)
+Struktur 17 Entitas Relasional & Spasial (Lampiran B Tabel 22 Dokumen Cetak Biru)
 
 Entitas yang Dikelola:
 1. peran (RBAC 5 Role)
@@ -17,6 +17,12 @@ Entitas yang Dikelola:
 12. prediksi (Keluaran probabilitas AI & penjelasan SHAP)
 13. zona (Klasifikasi 4 kelas zona risiko komposit MCDM-AI)
 14. rekomendasi (Kartu butir rekomendasi intervensi SOP dinas)
+15. desa (Master desa per kecamatan untuk pendataan peternak)
+16. peternak (Profil peternak + desa + jenis/jumlah sapi)
+17. laporan_penyakit (Laporan sapi sakit: Diajukan / Diverifikasi / Ditolak)
+
+Catatan: tabel vaksinasi diperluas dengan jenis_sapi, jenis_vaksin,
+petugas_id, dan status_verifikasi.
 """
 
 import json
@@ -247,6 +253,12 @@ def init_database():
             );
         """)
 
+        # Perpanjangan tabel vaksinasi (N5): aman untuk database lama
+        cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS jenis_sapi VARCHAR(20) DEFAULT 'campuran';")
+        cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS jenis_vaksin VARCHAR(50) DEFAULT 'Aftopor';")
+        cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS petugas_id INT REFERENCES pengguna(id) ON DELETE SET NULL;")
+        cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS status_verifikasi VARCHAR(20) DEFAULT 'Diajukan';")
+
         # 9. Tabel Iklim
         cur.execute("""
             CREATE TABLE IF NOT EXISTS iklim (
@@ -345,6 +357,52 @@ def init_database():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """)
+        # 16. Tabel Desa (pendataan peternak)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS desa (
+                id SERIAL PRIMARY KEY,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                nama VARCHAR(100) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (unit_id, nama)
+            );
+        """)
+
+        # 17. Tabel Peternak (N3)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS peternak (
+                id SERIAL PRIMARY KEY,
+                user_id INT REFERENCES pengguna(id) ON DELETE SET NULL,
+                nama VARCHAR(100) NOT NULL,
+                desa VARCHAR(100),
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                jenis_sapi VARCHAR(20) CHECK (jenis_sapi IN ('potong', 'perah', 'campuran')) DEFAULT 'campuran',
+                jumlah_sapi INT DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_peternak_unit ON peternak(unit_id, jenis_sapi);
+        """)
+
+        # 18. Tabel Laporan Penyakit (N4)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS laporan_penyakit (
+                id SERIAL PRIMARY KEY,
+                peternak_id INT REFERENCES peternak(id) ON DELETE CASCADE,
+                unit_id VARCHAR(20) REFERENCES wilayah(unit_id) ON DELETE CASCADE,
+                tanggal DATE NOT NULL,
+                jumlah_sapi_sakit INT DEFAULT 0,
+                status VARCHAR(20) CHECK (status IN ('Diajukan', 'Diverifikasi', 'Ditolak')) DEFAULT 'Diajukan',
+                dicatat_oleh VARCHAR(50),
+                diverifikasi_oleh VARCHAR(50),
+                diverifikasi_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_laporan_status ON laporan_penyakit(status, unit_id);
+        """)
+        # Perpanjangan laporan penyakit (kompatibel form frontend Rijal)
+        cur.execute("ALTER TABLE laporan_penyakit ADD COLUMN IF NOT EXISTS jenis_sapi VARCHAR(20) DEFAULT 'campuran';")
+        cur.execute("ALTER TABLE laporan_penyakit ADD COLUMN IF NOT EXISTS gejala TEXT;")
+        cur.execute("ALTER TABLE laporan_penyakit ADD COLUMN IF NOT EXISTS catatan TEXT;")
         print("  -> Struktur tabel berhasil diverifikasi!")
 
     conn.close()
@@ -406,6 +464,34 @@ def seed_database_all():
                     INSERT INTO pengguna (username, password_hash, peran_id, nama_lengkap, email, unit_id)
                     VALUES (%s, %s, %s, %s, %s, %s);
                 """, u)
+
+        # B1. Pastikan akun demo tambahan (dipakai frontend Rijal) selalu tersedia
+        akun_tambahan = [
+            ("petugas_cepogo", "Petugas Lapangan Cepogo", "puskeswan.cepogo@boyolali.go.id", "33.09.03"),
+            ("petugas_simo", "Petugas Lapangan Simo", "puskeswan.simo@boyolali.go.id", "33.09.13"),
+        ]
+        for uname, nama, email, unit in akun_tambahan:
+            cur.execute(
+                """
+                INSERT INTO pengguna (username, password_hash, peran_id,
+                                      nama_lengkap, email, unit_id, is_active)
+                VALUES (%s, %s,
+                        (SELECT id FROM peran WHERE nama_peran = 'petugas_puskeswan'),
+                        %s, %s, %s, TRUE)
+                ON CONFLICT (username) DO NOTHING;
+                """,
+                (uname, _password_default(), nama, email, unit),
+            )
+
+        # B2. Normalisasi password dummy bawaan menjadi hash asli (sdss123)
+        cur.execute("SELECT COUNT(*) FROM pengguna WHERE password_hash = 'pbkdf2:sha256:default';")
+        row_hash = cur.fetchone()
+        if row_hash and row_hash[0]:
+            print("[SEED] Memperbarui password_hash dummy ke hash asli (sdss123)...")
+            cur.execute(
+                "UPDATE pengguna SET password_hash = %s WHERE password_hash = 'pbkdf2:sha256:default';",
+                (_password_default(),),
+            )
 
         # C. Seed Poligon Spasial 22 Kecamatan ke Tabel 'wilayah'
         cur.execute("SELECT COUNT(*) FROM wilayah;")
@@ -509,6 +595,99 @@ def seed_database_all():
 
             print(f"  -> Seeding indikator multi-periode ke database selesai!")
 
+        # E. Seed Desa, Peternak, Laporan Penyakit & contoh Vaksinasi (N12)
+        cur.execute("SELECT unit_id, nama FROM wilayah ORDER BY unit_id;")
+        wilayah_rows = cur.fetchall()
+
+        cur.execute("SELECT COUNT(*) FROM desa;")
+        row_desa = cur.fetchone()
+        if row_desa and row_desa[0] == 0 and wilayah_rows:
+            print("[SEED] Mengisi desa dummy per kecamatan...")
+            for wr in wilayah_rows:
+                nama_kec = str(wr[1]).strip()
+                for sufik in ("Timur", "Barat"):
+                    cur.execute(
+                        """
+                        INSERT INTO desa (unit_id, nama)
+                        VALUES (%s, %s)
+                        ON CONFLICT (unit_id, nama) DO NOTHING;
+                        """,
+                        (wr[0], f"Desa {nama_kec} {sufik}"),
+                    )
+
+        cur.execute("SELECT COUNT(*) FROM peternak;")
+        row_peternak = cur.fetchone()
+        if row_peternak and row_peternak[0] == 0 and wilayah_rows:
+            print("[SEED] Mengisi peternak dummy (nama, desa, jenis & jumlah sapi)...")
+            cur.execute("SELECT id FROM pengguna WHERE username = 'peternak_contoh';")
+            row_pk = cur.fetchone()
+            peternak_user_id = row_pk[0] if row_pk else None
+
+            idx = 0
+            for wr in wilayah_rows:
+                uid = str(wr[0]).strip()
+                cur.execute("SELECT nama FROM desa WHERE unit_id = %s ORDER BY id;", (uid,))
+                desa_list = [str(r[0]) for r in cur.fetchall()]
+                if not desa_list:
+                    desa_list = [f"Desa {wr[1]}"]
+                for d_nama in desa_list[:2]:
+                    cur.execute(
+                        """
+                        INSERT INTO peternak (user_id, nama, desa, unit_id, jenis_sapi, jumlah_sapi)
+                        VALUES (%s, %s, %s, %s, %s, %s);
+                        """,
+                        (
+                            peternak_user_id if idx == 0 else None,
+                            f"Peternak {wr[1]} {idx + 1}",
+                            d_nama,
+                            uid,
+                            "perah" if idx % 2 == 0 else "potong",
+                            40 + (idx * 7) % 90,
+                        ),
+                    )
+                    idx += 1
+
+        cur.execute("SELECT COUNT(*) FROM laporan_penyakit;")
+        row_laporan = cur.fetchone()
+        if row_laporan and row_laporan[0] == 0:
+            print("[SEED] Mengisi laporan penyakit contoh (Diajukan/Diverifikasi/Ditolak)...")
+            cur.execute("SELECT id, unit_id FROM peternak ORDER BY id LIMIT 12;")
+            peternak_rows = cur.fetchall()
+            status_siklus = ["Diajukan", "Diverifikasi", "Ditolak"]
+            for i, pr in enumerate(peternak_rows):
+                status = status_siklus[i % 3]
+                cur.execute(
+                    """
+                    INSERT INTO laporan_penyakit
+                        (peternak_id, unit_id, tanggal, jumlah_sapi_sakit, status,
+                         dicatat_oleh, diverifikasi_oleh, diverifikasi_at)
+                    VALUES (%s, %s, CURRENT_DATE, %s, %s, %s, %s,
+                            CASE WHEN %s = 'Diajukan' THEN NULL ELSE CURRENT_TIMESTAMP END);
+                    """,
+                    (
+                        pr[0], pr[1], 2 + (i % 5), status,
+                        "peternak_contoh",
+                        "petugas_selo" if status != "Diajukan" else None,
+                        status,
+                    ),
+                )
+
+        # Perpanjangan vaksinasi (N5): isi kolom baru pada data historis
+        cur.execute("SELECT id FROM pengguna WHERE username = 'petugas_selo';")
+        row_ptgs = cur.fetchone()
+        petugas_id = row_ptgs[0] if row_ptgs else None
+        cur.execute(
+            """
+            UPDATE vaksinasi
+            SET jenis_sapi = CASE WHEN (id %% 2) = 0 THEN 'perah' ELSE 'potong' END,
+                jenis_vaksin = 'Aftopor',
+                petugas_id = %s,
+                status_verifikasi = 'Diverifikasi'
+            WHERE status_verifikasi = 'Diajukan' OR status_verifikasi IS NULL;
+            """,
+            (petugas_id,),
+        )
+
     conn.close()
 
 
@@ -526,6 +705,8 @@ def fetch_pmk_records(periode: str = "2026-11") -> Optional[Dict[str, Dict[str, 
                     w.unit_id AS kode_kec,
                     w.nama AS kecamatan,
                     COALESCE(p.total_sapi, 0) AS populasi_sapi,
+                    COALESCE(p.sapi_perah, 0) AS sapi_perah,
+                    COALESCE(p.sapi_potong, 0) AS sapi_potong,
                     COALESCE(k.jumlah_terinfeksi, 0) AS kasus_pmk,
                     COALESCE(v.cakupan_vaksin_pct, 0) AS cakupan_vaksin_pct,
                     COALESCE(i.curah_hujan, 0) AS curah_hujan_mm,
@@ -637,6 +818,8 @@ def fetch_zonasi_geojson_postgis(periode: str = "2026-11") -> Optional[Dict[str,
                 "kelas_zona": r["kelas_zona"],
                 "skor_komposit": float(r["skor_komposit"]),
                 "populasi_sapi": int(r["populasi_sapi"]),
+                "sapi_perah": int(r["sapi_perah"]),
+                "sapi_potong": int(r["sapi_potong"]),
                 "jumlah_terinfeksi": int(r["jumlah_terinfeksi"]),
                 "cakupan_vaksin_pct": float(r["cakupan_vaksin_pct"]),
                 "status_konfirmasi": r["status_konfirmasi"],
@@ -691,7 +874,8 @@ def ambil_pengguna(username: str) -> Optional[Dict[str, Any]]:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
                 """
-                SELECT u.id, u.username, u.nama_lengkap, u.unit_id,
+                SELECT u.id, u.username, u.password_hash, u.nama_lengkap,
+                       u.email, u.unit_id, COALESCE(u.is_active, TRUE) AS is_active,
                        p.nama_peran AS peran
                 FROM pengguna u
                 LEFT JOIN peran p ON u.peran_id = p.id
@@ -707,8 +891,8 @@ def ambil_pengguna(username: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def catat_log_audit(aksi: str, rincian: Dict[str, Any] = None,
-                    username: str = None, ip_address: str = None) -> bool:
+def catat_log_audit(aksi: str, rincian: Dict[str, Any] | None = None,
+                    username: str | None = None, ip_address: str | None = None) -> bool:
     """Tulis jejak audit ke tabel log_audit (best-effort)."""
     try:
         conn = get_connection(with_db=True)
@@ -759,7 +943,7 @@ def simpan_kasus(unit_id: str, tanggal: str, jumlah_terinfeksi: int,
 
 
 def verifikasi_kasus(kasus_id: int, status_konfirmasi: str,
-                     jumlah_terinfeksi: int = None, catatan: str = None):
+                     jumlah_terinfeksi: int | None = None, catatan: str | None = None):
     """Verifikasi kasus. Mengembalikan (data_sebelum, data_sesudah)."""
     try:
         conn = get_connection(with_db=True)
@@ -791,7 +975,7 @@ def verifikasi_kasus(kasus_id: int, status_konfirmasi: str,
             after = cur.fetchone()
         conn.commit()
         conn.close()
-        return dict(before), dict(after)
+        return dict(before), dict(after or {})
     except Exception as e:
         print(f"[WARNING] Gagal verifikasi kasus di DB ({e})")
         return None, None
@@ -847,7 +1031,7 @@ def ambil_semua_pengguna(aktif_saja: bool = True) -> list:
         return []
 
 
-def simpan_pengguna_batch(data: list, admin_username: str = None) -> list:
+def simpan_pengguna_batch(data: list, admin_username: str | None = None) -> list:
     """
     Upsert seluruh daftar pengguna dari frontend.
     - password_hash lama tidak disentuh; user baru dapat password default
@@ -1001,6 +1185,432 @@ def ambil_kasus_unit_periode(unit_id: str, periode: str) -> dict:
     except Exception as e:
         print(f"[WARNING] Gagal membaca kasus unit/periode ({e})")
         return {}
+
+
+# =====================================================================
+# HELPERS N1-N12 - Auth asli, Peternak, Laporan Penyakit & Vaksinasi
+# =====================================================================
+
+def daftar_pengguna_baru(username: str, password: str, role: str,
+                         nama: str, unit_id: str | None = None) -> Optional[Dict[str, Any]]:
+    """Daftarkan pengguna baru dengan password hash asli. None jika gagal/username dipakai."""
+    try:
+        from werkzeug.security import generate_password_hash
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                "SELECT id FROM peran WHERE LOWER(nama_peran) = LOWER(%s);", (role,)
+            )
+            peran = cur.fetchone()
+            if not peran:
+                conn.close()
+                return None
+            cur.execute(
+                """
+                INSERT INTO pengguna (username, password_hash, peran_id,
+                                      nama_lengkap, unit_id, is_active)
+                VALUES (%s, %s, %s, %s, %s, TRUE)
+                RETURNING id, username, nama_lengkap, unit_id;
+                """,
+                (username, generate_password_hash(password), peran["id"], nama, unit_id),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal mendaftarkan pengguna ({e})")
+        return None
+
+
+def daftar_peternak(unit_id: str | None = None, jenis_sapi: str | None = None,
+                    limit: int = 200) -> list:
+    """Daftar peternak beserta desa, kecamatan, jenis dan jumlah sapi."""
+    try:
+        klausa, params = [], []
+        if unit_id:
+            klausa.append("pt.unit_id = %s")
+            params.append(str(unit_id).strip())
+        if jenis_sapi:
+            klausa.append("pt.jenis_sapi = %s")
+            params.append(str(jenis_sapi).strip().lower())
+        where = ("WHERE " + " AND ".join(klausa)) if klausa else ""
+        params.append(int(limit))
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(f"""
+                SELECT pt.id, pt.user_id, pt.nama, pt.desa, pt.unit_id,
+                       pt.jenis_sapi, pt.jumlah_sapi,
+                       COALESCE(u.username, '') AS username,
+                       COALESCE(w.nama, pt.unit_id) AS kecamatan
+                FROM peternak pt
+                LEFT JOIN pengguna u ON pt.user_id = u.id
+                LEFT JOIN wilayah w ON pt.unit_id = w.unit_id
+                {where}
+                ORDER BY pt.id
+                LIMIT %s;
+            """, params)
+            rows = cur.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca daftar peternak ({e})")
+        return []
+
+
+def simpan_peternak(data: dict) -> Optional[Dict[str, Any]]:
+    """Tambah profil peternak baru."""
+    try:
+        jenis = str(data.get("jenis_sapi") or "campuran").strip().lower()
+        if jenis not in ("potong", "perah", "campuran"):
+            jenis = "campuran"
+        nama = str(data.get("nama") or "").strip()
+        if not nama:
+            return None
+        unit_id = data.get("unit_id") or None
+        unit_id = str(unit_id).strip() if unit_id else None
+        cur_user = data.get("user_id")
+        try:
+            user_id = int(cur_user) if cur_user not in (None, "") else None
+        except (ValueError, TypeError):
+            user_id = None
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                INSERT INTO peternak (user_id, nama, desa, unit_id, jenis_sapi, jumlah_sapi)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id, user_id, nama, desa, unit_id, jenis_sapi, jumlah_sapi;
+                """,
+                (
+                    user_id, nama, str(data.get("desa") or "").strip() or None,
+                    unit_id, jenis, int(data.get("jumlah_sapi") or 0),
+                ),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal menyimpan peternak ({e})")
+        return None
+
+
+def ambil_peternak_by_user(user_id: int) -> Optional[Dict[str, Any]]:
+    """Ambil profil peternak milik akun pengguna (GET /api/v1/peternak/me)."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT pt.id, pt.user_id, pt.nama, pt.desa, pt.unit_id,
+                       pt.jenis_sapi, pt.jumlah_sapi,
+                       COALESCE(u.username, '') AS username,
+                       COALESCE(w.nama, pt.unit_id) AS kecamatan
+                FROM peternak pt
+                LEFT JOIN pengguna u ON pt.user_id = u.id
+                LEFT JOIN wilayah w ON pt.unit_id = w.unit_id
+                WHERE pt.user_id = %s
+                ORDER BY pt.id
+                LIMIT 1;
+                """,
+                (int(user_id),),
+            )
+            row = cur.fetchone()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca profil peternak pengguna ({e})")
+        return None
+
+
+def update_peternak(peternak_id: int, data: dict) -> Optional[Dict[str, Any]]:
+    """Perbarui profil peternak (PUT /api/v1/peternak). Hanya field yang dikirim."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute("SELECT * FROM peternak WHERE id = %s;", (int(peternak_id),))
+            lama = cur.fetchone()
+            if not lama:
+                conn.close()
+                return None
+
+            nama = str(data.get("nama") or lama["nama"]).strip()
+            desa = data.get("desa")
+            desa = lama["desa"] if desa is None else (str(desa).strip() or None)
+            unit_id = data.get("unit_id")
+            unit_id = lama["unit_id"] if unit_id is None else (str(unit_id).strip() or None)
+            jenis = data.get("jenis_sapi")
+            jenis = lama["jenis_sapi"] if jenis is None else str(jenis).strip().lower()
+            if jenis not in ("potong", "perah", "campuran"):
+                jenis = "campuran"
+            try:
+                jumlah = int(
+                    lama["jumlah_sapi"] if data.get("jumlah_sapi") is None
+                    else data.get("jumlah_sapi")
+                )
+            except (ValueError, TypeError):
+                jumlah = int(lama["jumlah_sapi"] or 0)
+
+            cur.execute(
+                """
+                UPDATE peternak
+                SET nama = %s, desa = %s, unit_id = %s, jenis_sapi = %s, jumlah_sapi = %s
+                WHERE id = %s
+                RETURNING id, user_id, nama, desa, unit_id, jenis_sapi, jumlah_sapi;
+                """,
+                (nama, desa, unit_id, jenis, max(0, jumlah), int(peternak_id)),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal memperbarui peternak ({e})")
+        return None
+
+
+def daftar_populasi(periode: str = "2026-11") -> list:
+    """Populasi sapi per kecamatan untuk periode tertentu (perah/potong/total)."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT unit_id, periode, sapi_perah, sapi_potong, total_sapi
+                FROM populasi WHERE periode = %s ORDER BY unit_id;
+                """,
+                (str(periode).strip(),),
+            )
+            rows = cur.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca populasi ({e})")
+        return []
+
+
+def simpan_populasi_jenis(unit_id: str, periode: str, jenis_sapi: str,
+                          jumlah_sapi: int) -> Optional[Dict[str, Any]]:
+    """Input populasi peternak: update sapi_perah atau sapi_potong secara upsert."""
+    try:
+        jenis = str(jenis_sapi).strip().lower()
+        if jenis not in ("perah", "potong"):
+            return None
+        jumlah = max(0, int(jumlah_sapi or 0))
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                INSERT INTO populasi (unit_id, periode, sapi_perah, sapi_potong)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (unit_id, periode) DO UPDATE
+                SET sapi_perah = CASE WHEN %s = 'perah'
+                                      THEN EXCLUDED.sapi_perah ELSE populasi.sapi_perah END,
+                    sapi_potong = CASE WHEN %s = 'potong'
+                                       THEN EXCLUDED.sapi_potong ELSE populasi.sapi_potong END,
+                    updated_at = CURRENT_TIMESTAMP
+                RETURNING unit_id, periode, sapi_perah, sapi_potong, total_sapi;
+                """,
+                (
+                    str(unit_id).strip(), str(periode).strip(),
+                    jumlah if jenis == "perah" else 0,
+                    jumlah if jenis == "potong" else 0,
+                    jenis, jenis,
+                ),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal menyimpan populasi ({e})")
+        return None
+
+
+def daftar_laporan_penyakit(unit_id: str | None = None, status: str | None = None,
+                            limit: int = 200) -> list:
+    """Daftar laporan sapi sakit beserta nama peternak dan desa."""
+    try:
+        klausa, params = [], []
+        if unit_id:
+            klausa.append("l.unit_id = %s")
+            params.append(str(unit_id).strip())
+        if status:
+            klausa.append("l.status = %s")
+            params.append(str(status).strip())
+        where = ("WHERE " + " AND ".join(klausa)) if klausa else ""
+        params.append(int(limit))
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(f"""
+                SELECT l.id, l.peternak_id, l.unit_id,
+                       TO_CHAR(l.tanggal, 'YYYY-MM-DD') AS tanggal,
+                       l.jumlah_sapi_sakit, l.status, l.dicatat_oleh,
+                       l.diverifikasi_oleh,
+                       COALESCE(l.jenis_sapi, 'campuran') AS jenis_sapi,
+                       COALESCE(l.gejala, '') AS gejala,
+                       COALESCE(l.catatan, '') AS catatan,
+                       TO_CHAR(l.diverifikasi_at, 'YYYY-MM-DD HH24:MI') AS diverifikasi_at,
+                       COALESCE(pt.nama, '') AS peternak_nama,
+                       COALESCE(pt.desa, '') AS desa,
+                       COALESCE(w.nama, l.unit_id) AS kecamatan
+                FROM laporan_penyakit l
+                LEFT JOIN peternak pt ON l.peternak_id = pt.id
+                LEFT JOIN wilayah w ON l.unit_id = w.unit_id
+                {where}
+                ORDER BY l.id DESC
+                LIMIT %s;
+            """, params)
+            rows = cur.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca laporan penyakit ({e})")
+        return []
+
+
+def simpan_laporan_penyakit(peternak_id: int, unit_id: str, tanggal: str,
+                            jumlah_sapi_sakit: int, dicatat_oleh: str,
+                            jenis_sapi: str = "campuran", gejala: str = "",
+                            catatan: str = "") -> Optional[Dict[str, Any]]:
+    """Buat laporan penyakit baru dengan status Diajukan."""
+    try:
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                INSERT INTO laporan_penyakit
+                    (peternak_id, unit_id, tanggal, jumlah_sapi_sakit, status,
+                     dicatat_oleh, jenis_sapi, gejala, catatan)
+                VALUES (%s, %s, %s, %s, 'Diajukan', %s, %s, %s, %s)
+                RETURNING id, peternak_id, unit_id,
+                          TO_CHAR(tanggal, 'YYYY-MM-DD') AS tanggal,
+                          jumlah_sapi_sakit, status, dicatat_oleh,
+                          jenis_sapi, COALESCE(gejala, '') AS gejala,
+                          COALESCE(catatan, '') AS catatan;
+                """,
+                (
+                    int(peternak_id), str(unit_id).strip(), str(tanggal),
+                    max(0, int(jumlah_sapi_sakit or 0)), str(dicatat_oleh),
+                    str(jenis_sapi or "campuran").strip().lower() or "campuran",
+                    str(gejala or "").strip() or None,
+                    str(catatan or "").strip() or None,
+                ),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal menyimpan laporan penyakit ({e})")
+        return None
+
+
+def verifikasi_laporan_penyakit(laporan_id: int, status: str,
+                                diverifikasi_oleh: str) -> Optional[Dict[str, Any]]:
+    """Verifikasi/tolak laporan penyakit oleh petugas puskeswan."""
+    try:
+        status = str(status).strip()
+        if status not in ("Diverifikasi", "Ditolak"):
+            return None
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                UPDATE laporan_penyakit
+                SET status = %s, diverifikasi_oleh = %s, diverifikasi_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                RETURNING id, peternak_id, unit_id, status, diverifikasi_oleh;
+                """,
+                (status, str(diverifikasi_oleh), int(laporan_id)),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal verifikasi laporan penyakit ({e})")
+        return None
+
+
+def daftar_vaksinasi(unit_id: str | None = None, periode: str | None = None,
+                     limit: int = 200) -> list:
+    """Daftar laporan vaksinasi lengkap dengan jenis sapi/vaksin & status verifikasi."""
+    try:
+        klausa, params = [], []
+        if unit_id:
+            klausa.append("v.unit_id = %s")
+            params.append(str(unit_id).strip())
+        if periode:
+            klausa.append("v.periode = %s")
+            params.append(str(periode).strip())
+        where = ("WHERE " + " AND ".join(klausa)) if klausa else ""
+        params.append(int(limit))
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(f"""
+                SELECT v.id, v.unit_id, v.periode, v.jumlah_tervaksin,
+                       v.jenis_sapi, v.jenis_vaksin, v.cakupan_vaksin_pct,
+                       v.status_verifikasi, v.petugas_id,
+                       COALESCE(w.nama, v.unit_id) AS kecamatan,
+                       COALESCE(u.username, '') AS petugas
+                FROM vaksinasi v
+                LEFT JOIN wilayah w ON v.unit_id = w.unit_id
+                LEFT JOIN pengguna u ON v.petugas_id = u.id
+                {where}
+                ORDER BY v.periode DESC, v.unit_id
+                LIMIT %s;
+            """, params)
+            rows = cur.fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"[WARNING] Gagal membaca daftar vaksinasi ({e})")
+        return []
+
+
+def simpan_vaksinasi_laporan(unit_id: str, periode: str, jumlah_tervaksin: int,
+                             jenis_sapi: str, jenis_vaksin: str,
+                             cakupan_pct: float, petugas_id: int | None = None):
+    """Catat laporan vaksinasi dari puskeswan (upsert per unit+periode)."""
+    try:
+        jenis = str(jenis_sapi).strip().lower()
+        if jenis not in ("potong", "perah", "campuran"):
+            jenis = "campuran"
+        conn = get_connection(with_db=True)
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(
+                """
+                INSERT INTO vaksinasi (unit_id, periode, jumlah_tervaksin, jenis_sapi,
+                                       jenis_vaksin, cakupan_vaksin_pct, petugas_id,
+                                       status_verifikasi)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 'Diajukan')
+                ON CONFLICT (unit_id, periode) DO UPDATE
+                SET jumlah_tervaksin = EXCLUDED.jumlah_tervaksin,
+                    jenis_sapi = EXCLUDED.jenis_sapi,
+                    jenis_vaksin = EXCLUDED.jenis_vaksin,
+                    cakupan_vaksin_pct = EXCLUDED.cakupan_vaksin_pct,
+                    petugas_id = EXCLUDED.petugas_id,
+                    status_verifikasi = 'Diajukan',
+                    updated_at = CURRENT_TIMESTAMP
+                RETURNING id, unit_id, periode, jumlah_tervaksin, jenis_sapi,
+                          jenis_vaksin, cakupan_vaksin_pct, status_verifikasi;
+                """,
+                (
+                    str(unit_id).strip(), str(periode).strip(),
+                    max(0, int(jumlah_tervaksin or 0)), jenis,
+                    str(jenis_vaksin or "Aftopor").strip(),
+                    float(cakupan_pct or 0), petugas_id,
+                ),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        conn.close()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"[WARNING] Gagal menyimpan laporan vaksinasi ({e})")
+        return None
 
 
 if __name__ == "__main__":
