@@ -118,6 +118,13 @@ Status laporan penyakit: `Diajukan` → `Diverifikasi` / `Ditolak` (diverifikasi
 Status vaksinasi di `/api/v1/rekomendasi`: `Sudah` (≥80%), `Sebagian` (≥50%), `Belum` (<50%).
 `status_vaksinasi` bersifat **tampilan saja** dan tidak mengubah skor AHP/SAW, `mcdm.py`, maupun 792 baris `zona`.
 
+Laporan vaksinasi disimpan **satu baris per `(unit_id, periode, jenis_sapi)`**, sehingga laporan
+`sapi potong` dan `sapi perah` pada kecamatan & periode yang sama **tidak saling menimpa**.
+Saat membaca `/zonasi`, `/summary`, dan `/rekomendasi`, baris per jenis diagregasi kembali per
+kecamatan/periode: `jumlah_tervaksin` dijumlahkan dan `cakupan_vaksin_pct` dirata-ratakan
+berbobot populasi jenis tersebut. Hasilnya peta tetap **22 kecamatan** (tidak dobel). Migrasi
+kunci dijalankan otomatis oleh `python src/database.py` dan aman untuk database lama.
+
 ### Kompatibilitas kontrak frontend (Rijal)
 
 Backend menerima dua gaya penulisan agar frontend tidak perlu diubah:

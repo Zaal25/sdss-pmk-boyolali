@@ -248,8 +248,9 @@ def init_database():
                 jumlah_tervaksin INT DEFAULT 0,
                 jenis_vaksin VARCHAR(50) DEFAULT 'Aftopor',
                 cakupan_vaksin_pct NUMERIC(5, 2) DEFAULT 0.0,
+                jenis_sapi VARCHAR(20) DEFAULT 'campuran',
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE (unit_id, periode)
+                UNIQUE (unit_id, periode, jenis_sapi)
             );
         """)
 
@@ -258,6 +259,33 @@ def init_database():
         cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS jenis_vaksin VARCHAR(50) DEFAULT 'Aftopor';")
         cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS petugas_id INT REFERENCES pengguna(id) ON DELETE SET NULL;")
         cur.execute("ALTER TABLE vaksinasi ADD COLUMN IF NOT EXISTS status_verifikasi VARCHAR(20) DEFAULT 'Diajukan';")
+
+        # Migrasi kunci: dulu (unit_id, periode) membuat laporan potong & perah
+        # saling menimpa. Sekarang satu baris per jenis sapi per periode.
+        cur.execute("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'vaksinasi_unit_id_periode_key'
+                      AND conrelid = 'vaksinasi'::regclass
+                ) THEN
+                    ALTER TABLE vaksinasi DROP CONSTRAINT vaksinasi_unit_id_periode_key;
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'vaksinasi_unit_id_periode_jenis_sapi_key'
+                      AND conrelid = 'vaksinasi'::regclass
+                ) THEN
+                    ALTER TABLE vaksinasi
+                        ADD CONSTRAINT vaksinasi_unit_id_periode_jenis_sapi_key
+                        UNIQUE (unit_id, periode, jenis_sapi);
+                END IF;
+            END
+            $$;
+        """)
+        # Isi jenis_sapi kosong agar kunci unik konsisten
+        cur.execute("UPDATE vaksinasi SET jenis_sapi = 'campuran' WHERE jenis_sapi IS NULL;")
 
         # 9. Tabel Iklim
         cur.execute("""
@@ -552,11 +580,11 @@ def seed_database_all():
                     ON CONFLICT (unit_id, periode) DO NOTHING;
                 """, (uid, p, sapi_p, sapi_b))
 
-                # 2. Vaksinasi
+                # 2. Vaksinasi (satu baris agregat per kecamatan/periode)
                 cur.execute("""
                     INSERT INTO vaksinasi (unit_id, periode, jumlah_tervaksin, cakupan_vaksin_pct)
                     VALUES (%s, %s, %s, %s)
-                    ON CONFLICT (unit_id, periode) DO NOTHING;
+                    ON CONFLICT (unit_id, periode, jenis_sapi) DO NOTHING;
                 """, (uid, p, jml_vaksin, vaksin_pct))
 
                 # 3. Iklim
@@ -672,18 +700,27 @@ def seed_database_all():
                     ),
                 )
 
-        # Perpanjangan vaksinasi (N5): isi kolom baru pada data historis
+        # Perpanjangan vaksinasi (N5): isi kolom baru pada data historis.
+        # Guard NOT EXISTS mencegah bentrok dengan kunci unik baru
+        # (unit_id, periode, jenis_sapi) bila sudah ada laporan per jenis.
         cur.execute("SELECT id FROM pengguna WHERE username = 'petugas_selo';")
         row_ptgs = cur.fetchone()
         petugas_id = row_ptgs[0] if row_ptgs else None
         cur.execute(
             """
-            UPDATE vaksinasi
-            SET jenis_sapi = CASE WHEN (id %% 2) = 0 THEN 'perah' ELSE 'potong' END,
+            UPDATE vaksinasi v
+            SET jenis_sapi = CASE WHEN (v.id %% 2) = 0 THEN 'perah' ELSE 'potong' END,
                 jenis_vaksin = 'Aftopor',
                 petugas_id = %s,
                 status_verifikasi = 'Diverifikasi'
-            WHERE status_verifikasi = 'Diajukan' OR status_verifikasi IS NULL;
+            WHERE (v.status_verifikasi = 'Diajukan' OR v.status_verifikasi IS NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vaksinasi x
+                  WHERE x.unit_id = v.unit_id
+                    AND x.periode = v.periode
+                    AND x.id <> v.id
+                    AND x.jenis_sapi = CASE WHEN (v.id %% 2) = 0 THEN 'perah' ELSE 'potong' END
+              );
             """,
             (petugas_id,),
         )
@@ -718,7 +755,39 @@ def fetch_pmk_records(periode: str = "2026-11") -> Optional[Dict[str, Dict[str, 
                            ' ekor, cakupan vaksin: ', COALESCE(v.cakupan_vaksin_pct, 0), '%%') AS faktor_penjelas_xai
                 FROM wilayah w
                 LEFT JOIN populasi p ON w.unit_id = p.unit_id AND p.periode = %s
-                LEFT JOIN vaksinasi v ON w.unit_id = v.unit_id AND v.periode = %s
+                LEFT JOIN (
+                    -- Agregasi per kecamatan/periode: laporan per jenis sapi
+                    -- (potong/perah) digabung; baris 'campuran' hanya dipakai
+                    -- bila tidak ada laporan per jenis.
+                    SELECT unit_id, periode,
+                           SUM(jumlah_tervaksin) AS jumlah_tervaksin,
+                           COALESCE(
+                               ROUND(SUM(cakupan_vaksin_pct * bobot) / NULLIF(SUM(bobot), 0), 2),
+                               ROUND(AVG(cakupan_vaksin_pct), 2)
+                           ) AS cakupan_vaksin_pct
+                    FROM (
+                        SELECT v.unit_id, v.periode, v.jumlah_tervaksin,
+                               v.cakupan_vaksin_pct,
+                               CASE
+                                   WHEN v.jenis_sapi = 'perah' THEN COALESCE(pv.sapi_perah, 0)
+                                   WHEN v.jenis_sapi = 'potong' THEN COALESCE(pv.sapi_potong, 0)
+                                   ELSE COALESCE(pv.sapi_perah, 0) + COALESCE(pv.sapi_potong, 0)
+                               END AS bobot
+                        FROM vaksinasi v
+                        LEFT JOIN populasi pv ON pv.unit_id = v.unit_id AND pv.periode = v.periode
+                        WHERE v.periode = %s
+                          AND (
+                              v.jenis_sapi IN ('perah', 'potong')
+                              OR NOT EXISTS (
+                                  SELECT 1 FROM vaksinasi v2
+                                  WHERE v2.unit_id = v.unit_id
+                                    AND v2.periode = v.periode
+                                    AND v2.jenis_sapi IN ('perah', 'potong')
+                              )
+                          )
+                    ) q
+                    GROUP BY unit_id, periode
+                ) v ON w.unit_id = v.unit_id
                 LEFT JOIN iklim i ON w.unit_id = i.unit_id AND i.periode = %s
                 LEFT JOIN zona z ON w.unit_id = z.unit_id AND z.periode = %s
                 LEFT JOIN (
@@ -782,7 +851,39 @@ def fetch_zonasi_geojson_postgis(periode: str = "2026-11") -> Optional[Dict[str,
                     ST_AsGeoJSON(w.geom) AS geometry_json
                 FROM wilayah w
                 LEFT JOIN populasi p ON w.unit_id = p.unit_id AND p.periode = %s
-                LEFT JOIN vaksinasi v ON w.unit_id = v.unit_id AND v.periode = %s
+                LEFT JOIN (
+                    -- Agregasi per kecamatan/periode: laporan per jenis sapi
+                    -- (potong/perah) digabung; baris 'campuran' hanya dipakai
+                    -- bila tidak ada laporan per jenis.
+                    SELECT unit_id, periode,
+                           SUM(jumlah_tervaksin) AS jumlah_tervaksin,
+                           COALESCE(
+                               ROUND(SUM(cakupan_vaksin_pct * bobot) / NULLIF(SUM(bobot), 0), 2),
+                               ROUND(AVG(cakupan_vaksin_pct), 2)
+                           ) AS cakupan_vaksin_pct
+                    FROM (
+                        SELECT v.unit_id, v.periode, v.jumlah_tervaksin,
+                               v.cakupan_vaksin_pct,
+                               CASE
+                                   WHEN v.jenis_sapi = 'perah' THEN COALESCE(pv.sapi_perah, 0)
+                                   WHEN v.jenis_sapi = 'potong' THEN COALESCE(pv.sapi_potong, 0)
+                                   ELSE COALESCE(pv.sapi_perah, 0) + COALESCE(pv.sapi_potong, 0)
+                               END AS bobot
+                        FROM vaksinasi v
+                        LEFT JOIN populasi pv ON pv.unit_id = v.unit_id AND pv.periode = v.periode
+                        WHERE v.periode = %s
+                          AND (
+                              v.jenis_sapi IN ('perah', 'potong')
+                              OR NOT EXISTS (
+                                  SELECT 1 FROM vaksinasi v2
+                                  WHERE v2.unit_id = v.unit_id
+                                    AND v2.periode = v.periode
+                                    AND v2.jenis_sapi IN ('perah', 'potong')
+                              )
+                          )
+                    ) q
+                    GROUP BY unit_id, periode
+                ) v ON w.unit_id = v.unit_id
                 LEFT JOIN iklim i ON w.unit_id = i.unit_id AND i.periode = %s
                 LEFT JOIN zona z ON w.unit_id = z.unit_id AND z.periode = %s
                 LEFT JOIN (
@@ -1573,7 +1674,7 @@ def daftar_vaksinasi(unit_id: str | None = None, periode: str | None = None,
 def simpan_vaksinasi_laporan(unit_id: str, periode: str, jumlah_tervaksin: int,
                              jenis_sapi: str, jenis_vaksin: str,
                              cakupan_pct: float, petugas_id: int | None = None):
-    """Catat laporan vaksinasi dari puskeswan (upsert per unit+periode)."""
+    """Catat laporan vaksinasi dari puskeswan (satu baris per unit+periode+jenis sapi)."""
     try:
         jenis = str(jenis_sapi).strip().lower()
         if jenis not in ("potong", "perah", "campuran"):
@@ -1586,9 +1687,8 @@ def simpan_vaksinasi_laporan(unit_id: str, periode: str, jumlah_tervaksin: int,
                                        jenis_vaksin, cakupan_vaksin_pct, petugas_id,
                                        status_verifikasi)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, 'Diajukan')
-                ON CONFLICT (unit_id, periode) DO UPDATE
+                ON CONFLICT (unit_id, periode, jenis_sapi) DO UPDATE
                 SET jumlah_tervaksin = EXCLUDED.jumlah_tervaksin,
-                    jenis_sapi = EXCLUDED.jenis_sapi,
                     jenis_vaksin = EXCLUDED.jenis_vaksin,
                     cakupan_vaksin_pct = EXCLUDED.cakupan_vaksin_pct,
                     petugas_id = EXCLUDED.petugas_id,
