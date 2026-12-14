@@ -63,12 +63,13 @@ Status: **nomor 1, 2 & 3 selesai** (branch `naufal`).
 - [x] Notebook reproducible: `notebooks/01_modeling_dan_xai_pmk.ipynb`.
 - [x] **Nomor 2 — Jalur Pakar MCDM**: bobot AHP (CR < 0.1), skor SAW, komposit `Z(i) = α·P(i) + (1−α)·S(i)`, dan aturan override. Hasil ditulis ke tabel PostGIS `zona` (fallback `zona_pending.json`), detail ke `data/processed/zonasi_mcdm.csv`, metode ke `src/models/mcdm_report.json`.
 - [x] **Nomor 3 — API Backend & Keamanan**: login RBAC terhubung tabel `pengguna`/`peran`, jejak `log_audit` untuk login/logout/input/verifikasi/simulasi/ekspor, input & verifikasi kasus ke tabel `kasus`, simulasi what-if, serta ekspor CSV/Excel/GeoJSON.
+- [x] **Nomor 4 — Auth asli & data lapangan**: login `username + password` (`check_password_hash`, jalur demo dihapus), registrasi peternak/puskeswan, tabel `desa`, `peternak`, `laporan_penyakit`, perpanjangan `vaksinasi`, filter `?jenis_sapi=potong|perah`, endpoint peternak/populasi/laporan/vaksinasi, RBAC peternak & puskeswan, serta seed dummy.
 
 ### Endpoint baru (nomor 3)
 
 | Method | Endpoint | Hak akses |
 |---|---|---|
-| POST | `/api/v1/auth/login` | publik (role dari DB atau demo) |
+| POST | `/api/v1/auth/login` | publik (`{username, password}`, hash asli) |
 | POST | `/api/v1/auth/logout` | pengguna login |
 | GET/POST | `/api/v1/kasus` | GET: login; POST: `admin`, `petugas_puskeswan` |
 | POST | `/api/v1/kasus/<id>/verifikasi` | `admin`, `kepala_dinas` |
@@ -81,6 +82,88 @@ Contoh simulasi:
  "perubahan": {"cakupan_vaksin_pct": 25, "kasus_pmk": -15}}
 ```
 `perubahan` adalah **delta** terhadap nilai saat ini; respons berisi skor & kelas sebelum/sesudah beserta rekomendasi (tidak disimpan ke DB).
+
+### Endpoint data lapangan (nomor 4)
+
+| Method | Endpoint | Hak akses / fungsi |
+|---|---|---|
+| POST | `/api/v1/auth/register` | publik; hanya `peternak` atau `petugas_puskeswan` |
+| GET/POST/PUT | `/api/v1/peternak` | GET publik; POST/PUT: `peternak`, `petugas_puskeswan`, `admin` (`input_populasi`) |
+| GET | `/api/v1/peternak/me` | profil peternak milik akun yang login (kontrak frontend) |
+| GET/POST | `/api/v1/peternak/populasi` | GET publik; POST: `peternak` (`input_populasi`), puskeswan, admin |
+| GET/POST | `/api/v1/laporan-penyakit` | GET publik; POST: `peternak` (`lapor_penyakit`), puskeswan, admin |
+| POST | `/api/v1/laporan-penyakit/<id>/verifikasi` | `petugas_puskeswan` (`verifikasi_laporan`), admin, kepala_dinas |
+| GET/POST | `/api/v1/vaksinasi` | GET publik; POST: `petugas_puskeswan` (`lapor_vaksinasi`), admin |
+
+Contoh registrasi & laporan:
+
+```json
+// POST /api/v1/auth/register
+{"username": "peternak_baru", "password": "sdss123", "role": "peternak",
+ "nama": "Pak Tani", "unit_id": "33.09.03", "desa": "Desa Contoh",
+ "jenis_sapi": "perah", "jumlah_sapi": 25}
+
+// POST /api/v1/laporan-penyakit
+{"peternak_id": 1, "unit_id": "33.09.03", "tanggal": "2026-12-14",
+ "jumlah_sapi_sakit": 3, "jenis_sapi": "perah",
+ "gejala": "Lesi mulut, demam", "catatan": "Sapi kurang nafsu makan"}
+
+// POST /api/v1/vaksinasi (khusus puskeswan)
+{"unit_id": "33.09.03", "periode": "2026-12", "jenis_sapi": "perah",
+ "jenis_vaksin": "Aftopor", "jumlah_tervaksin": 120,
+ "cakupan_vaksin_pct": 82.5}
+```
+
+Status laporan penyakit: `Diajukan` → `Diverifikasi` / `Ditolak` (diverifikasi oleh puskeswan).
+Status vaksinasi di `/api/v1/rekomendasi`: `Sudah` (≥80%), `Sebagian` (≥50%), `Belum` (<50%).
+`status_vaksinasi` bersifat **tampilan saja** dan tidak mengubah skor AHP/SAW, `mcdm.py`, maupun 792 baris `zona`.
+
+Laporan vaksinasi disimpan **satu baris per `(unit_id, periode, jenis_sapi)`**, sehingga laporan
+`sapi potong` dan `sapi perah` pada kecamatan & periode yang sama **tidak saling menimpa**.
+Saat membaca `/zonasi`, `/summary`, dan `/rekomendasi`, baris per jenis diagregasi kembali per
+kecamatan/periode: `jumlah_tervaksin` dijumlahkan dan `cakupan_vaksin_pct` dirata-ratakan
+berbobot populasi jenis tersebut. Hasilnya peta tetap **22 kecamatan** (tidak dobel). Migrasi
+kunci dijalankan otomatis oleh `python src/database.py` dan aman untuk database lama.
+
+### Kompatibilitas kontrak frontend (Rijal)
+
+Backend menerima dua gaya penulisan agar frontend tidak perlu diubah:
+
+| Frontend mengirim | Backend menerima sebagai |
+|---|---|
+| `?jenis_sapi=sapi_potong` / `sapi_perah` | dinormalisasi ke `potong` / `perah` (format lama tetap didukung) |
+| `GET /api/v1/peternak/me` | profil peternak dari akun yang login |
+| `PUT /api/v1/peternak` `{jumlah_sapi, jenis_sapi}` | update profil sendiri (peternak) atau `{id, ...}` (admin/puskeswan) |
+| POST vaksinasi `{tanggal, dosis}` | `periode` = `YYYY-MM` dari `tanggal`, `jumlah_tervaksin` = `dosis` |
+| POST laporan `{jumlah_terinfeksi, gejala, catatan}` | `jumlah_sapi_sakit` = `jumlah_terinfeksi`; `gejala`/`catatan` disimpan; `peternak_id` otomatis dari akun peternak |
+
+Field per jenis sapi (khusus tampilan, bukan perhitungan zona):
+- `/api/v1/zonasi`: `populasi_sapi_perah`, `populasi_sapi_potong`, `kasus_pmk_perah`,
+  `kasus_pmk_potong`, `cakupan_vaksin_perah_pct`, `cakupan_vaksin_potong_pct`,
+  `status_vaksinasi_perah`, `status_vaksinasi_potong`.
+- `/api/v1/summary`: `total_populasi_sapi_perah`, `total_populasi_sapi_potong`,
+  `total_kasus_pmk_perah`, `total_kasus_pmk_potong`, `rata_cakupan_vaksin_perah`,
+  `rata_cakupan_vaksin_potong`.
+
+Catatan: kasus per jenis dialokasikan proporsional dari pangsa populasi karena pencatatan
+lapangan masih agregat per kecamatan (data simulasi). `kelas_zona` tetap otoritatif backend.
+
+### Akun dummy
+
+Semua akun di bawah memakai password **`sdss123`** (hash asli, dibuat oleh `python src/database.py`):
+
+| Username | Role | unit_id |
+|---|---|---|
+| `admin_sdss` | admin | — |
+| `kadis_pmk` | kepala_dinas | — |
+| `petugas_selo` | petugas_puskeswan | 33.09.01 |
+| `petugas_ampel` | petugas_puskeswan | 33.09.02 |
+| `petugas_cepogo` | petugas_puskeswan | 33.09.03 |
+| `petugas_simo` | petugas_puskeswan | 33.09.13 |
+| `analis_ai` | analis_data | — |
+| `peternak_contoh` | peternak | 33.09.01 |
+
+Login salah / password salah → **401**. Jalur "demo role" sudah dihapus.
 
 ### Endpoint Tahap 2 lanjutan (integrasi frontend Rijal)
 

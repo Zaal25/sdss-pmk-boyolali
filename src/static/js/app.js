@@ -20,6 +20,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     kriteria: "/api/v1/kriteria",
     modelInfo: "/api/v1/model/info",
     modelXai: "/api/v1/model/xai/global",
+    peternak: "/api/v1/peternak",
+    peternakMe: "/api/v1/peternak/me",
+    vaksinasi: "/api/v1/vaksinasi",
+    laporanPenyakit: "/api/v1/laporan-penyakit",
     login: "/api/v1/auth/login",
     me: "/api/v1/auth/me",
     logout: "/api/v1/auth/logout",
@@ -75,7 +79,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       exportData: false,
       printReport: true,
       viewRanking: true,
-      viewXai: true
+      viewXai: true,
+      inputVaccination: false,
+      verifyReports: false,
+      manageLivestock: false,
+      reportDisease: false
     },
     admin: {
       viewAll: true,
@@ -84,7 +92,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       exportData: true,
       printReport: true,
       viewRanking: true,
-      viewXai: true
+      viewXai: true,
+      inputVaccination: true,
+      verifyReports: true,
+      manageLivestock: false,
+      reportDisease: false
     },
     petugas_puskeswan: {
       viewAll: false,
@@ -93,7 +105,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       exportData: false,
       printReport: true,
       viewRanking: false,
-      viewXai: true
+      viewXai: true,
+      inputVaccination: true,
+      verifyReports: true,
+      manageLivestock: false,
+      reportDisease: false
     },
     analis_data: {
       viewAll: true,
@@ -102,7 +118,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       exportData: true,
       printReport: false,
       viewRanking: true,
-      viewXai: true
+      viewXai: true,
+      inputVaccination: false,
+      verifyReports: false,
+      manageLivestock: false,
+      reportDisease: false
     },
     peternak: {
       viewAll: false,
@@ -111,57 +131,24 @@ document.addEventListener("DOMContentLoaded", async () => {
       exportData: false,
       printReport: false,
       viewRanking: false,
-      viewXai: false
-    }
-  };
-
-  // Unit demo mengikuti kecamatan yang tersedia pada snapshot 22 kecamatan.
-  const DEMO_USERS = {
-    kepala_dinas: {
-      username: "kepala_dinas",
-      nama: "Kepala Dinas",
-      unit_id: null,
-      unit_nama: "Kabupaten Boyolali",
-      demo: true
-    },
-    admin: {
-      username: "admin_program",
-      nama: "Admin Program",
-      unit_id: null,
-      unit_nama: "Kabupaten Boyolali",
-      demo: true
-    },
-    petugas_puskeswan: {
-      username: "petugas_cepogo",
-      nama: "Petugas Cepogo",
-      unit_id: "33.09.03",
-      unit_nama: "Cepogo",
-      demo: true
-    },
-    analis_data: {
-      username: "analis_data",
-      nama: "Analis Data",
-      unit_id: null,
-      unit_nama: "Kabupaten Boyolali",
-      demo: true
-    },
-    peternak: {
-      username: "peternak_cepogo",
-      nama: "Peternak Cepogo",
-      unit_id: "33.09.03",
-      unit_nama: "Cepogo",
-      demo: true
+      viewXai: false,
+      inputVaccination: false,
+      verifyReports: false,
+      manageLivestock: true,
+      reportDisease: true
     }
   };
 
   // Data demo untuk UI manajemen. Dipakai hanya jika endpoint backend belum ada.
   const DEMO_PENGGUNA = [
-    { id: 1, username: "kepala_dinas", nama: "Kepala Dinas", role: "kepala_dinas", unit_id: "", status: "aktif" },
-    { id: 2, username: "admin_program", nama: "Admin Program", role: "admin", unit_id: "", status: "aktif" },
-    { id: 3, username: "petugas_cepogo", nama: "Petugas Cepogo", role: "petugas_puskeswan", unit_id: "33.09.03", status: "aktif" },
-    { id: 4, username: "analis_data", nama: "Analis Data", role: "analis_data", unit_id: "", status: "aktif" },
-    { id: 5, username: "peternak_cepogo", nama: "Peternak Cepogo", role: "peternak", unit_id: "33.09.03", status: "aktif" },
-    { id: 6, username: "petugas_sawit", nama: "Petugas Sawit", role: "petugas_puskeswan", unit_id: "33.09.08", status: "aktif" }
+    { id: 1, username: "kadis_pmk", nama: "Dr. Ir. Kepala Dinas", role: "kepala_dinas", unit_id: "", status: "aktif" },
+    { id: 2, username: "admin_sdss", nama: "Administrator SDSS", role: "admin", unit_id: "", status: "aktif" },
+    { id: 3, username: "petugas_selo", nama: "Budi Lapangan Selo", role: "petugas_puskeswan", unit_id: "33.09.01", status: "aktif" },
+    { id: 4, username: "petugas_ampel", nama: "Siti Lapangan Ampel", role: "petugas_puskeswan", unit_id: "33.09.02", status: "aktif" },
+    { id: 5, username: "analis_ai", nama: "Analis Data Veteriner", role: "analis_data", unit_id: "", status: "aktif" },
+    { id: 6, username: "peternak_contoh", nama: "Kelompok Peternak Boyolali", role: "peternak", unit_id: "33.09.01", status: "aktif" },
+    { id: 7, username: "petugas_cepogo", nama: "Abdul Joko", role: "petugas_puskeswan", unit_id: "33.09.03", status: "aktif" },
+    { id: 8, username: "petugas_simo", nama: "Naufal", role: "petugas_puskeswan", unit_id: "33.09.13", status: "aktif" }
   ];
 
   // Bobot mengikuti mcdm_report.json (AHP geometric mean, CR = 0.000495).
@@ -173,13 +160,95 @@ document.addEventListener("DOMContentLoaded", async () => {
     { kode: "jarak_pasar_hewan_km", nama: "Jarak ke pasar hewan", jenis: "cost", bobot: 0.098529 }
   ];
 
+  // Nama desa contoh (data simulasi) untuk profil peternak per kecamatan.
+  const DESA_CONTOH = {
+    "33.09.01": "Lencoh",
+    "33.09.02": "Candi",
+    "33.09.03": "Cepogo",
+    "33.09.04": "Musuk",
+    "33.09.05": "Pulisen",
+    "33.09.06": "Mojosongo",
+    "33.09.07": "Teras",
+    "33.09.08": "Sawit",
+    "33.09.09": "Banyudono",
+    "33.09.10": "Sambi",
+    "33.09.11": "Ngemplak",
+    "33.09.12": "Nogosari",
+    "33.09.13": "Simo",
+    "33.09.14": "Karanggede",
+    "33.09.15": "Klego",
+    "33.09.16": "Andong",
+    "33.09.17": "Kemusu",
+    "33.09.18": "Wonosegoro",
+    "33.09.19": "Juwangi",
+    "33.09.20": "Gladagsari",
+    "33.09.21": "Tamansari",
+    "33.09.22": "Wonosamodro"
+  };
+
+  // Laporan penyakit simulasi: dipakai hanya bila endpoint belum tersedia.
+  const DEMO_LAPORAN_SEED = [
+    {
+      id: "demo-lap-1",
+      hari: "18",
+      unit_id: "33.09.03",
+      peternak: "Kelompok Peternak Cepogo",
+      desa: "Cepogo",
+      jenis_sapi: "sapi_potong",
+      jumlah_terinfeksi: 3,
+      gejala: "Hipersalivasi",
+      status: "Diajukan",
+      catatan: "Tiga sapi menunjukkan air liur berlebih sejak dua hari terakhir."
+    },
+    {
+      id: "demo-lap-2",
+      hari: "15",
+      unit_id: "33.09.02",
+      peternak: "Kelompok Tani Ampel",
+      desa: "Candi",
+      jenis_sapi: "sapi_perah",
+      jumlah_terinfeksi: 2,
+      gejala: "Lepuh pada kuku",
+      status: "Diajukan",
+      catatan: "Sapi perah sulit berdiri dan nafsu makan menurun."
+    },
+    {
+      id: "demo-lap-3",
+      hari: "11",
+      unit_id: "33.09.01",
+      peternak: "Kelompok Peternak Selo",
+      desa: "Lencoh",
+      jenis_sapi: "sapi_potong",
+      jumlah_terinfeksi: 5,
+      gejala: "Demam tinggi",
+      status: "Diverifikasi",
+      catatan: "Sudah diverifikasi petugas Puskeswan Selo."
+    },
+    {
+      id: "demo-lap-4",
+      hari: "08",
+      unit_id: "33.09.03",
+      peternak: "Peternak Mandiri Cepogo",
+      desa: "Genting",
+      jenis_sapi: "sapi_perah",
+      jumlah_terinfeksi: 1,
+      gejala: "Lepuh pada mulut",
+      status: "Ditolak",
+      catatan: "Gejala mengarah ke penyakit mulut non-PMK; disarankan pemeriksaan lanjutan."
+    }
+  ];
+
   const ACTION_ICONS = {
     plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>',
     list: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>',
     download: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>',
     users: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
     pin: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>',
-    shield: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>'
+    shield: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>',
+    cow: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7l3 2h10l3-2v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V7z"></path><path d="M8 20v2M16 20v2"></path><circle cx="9.5" cy="12" r="1"></circle><circle cx="14.5" cy="12" r="1"></circle></svg>',
+    alert: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>',
+    syringe: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 2l4 4M19 3l-7 7M14 6l4 4M6 12l6 6M3 21l3-1 9-9M9 15l-2-2"></path></svg>',
+    check: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>'
   };
 
   const ROLE_ACTIONS = [
@@ -189,6 +258,32 @@ document.addEventListener("DOMContentLoaded", async () => {
       icon: "plus",
       roles: ["admin", "petugas_puskeswan"],
       primary: true
+    },
+    {
+      id: "input-ternak",
+      label: "Data Ternak Saya",
+      icon: "cow",
+      roles: ["peternak"],
+      primary: true
+    },
+    {
+      id: "lapor-penyakit",
+      label: "Lapor Penyakit",
+      icon: "alert",
+      roles: ["peternak"],
+      primary: true
+    },
+    {
+      id: "input-vaksinasi",
+      label: "Input Vaksinasi",
+      icon: "syringe",
+      roles: ["petugas_puskeswan", "admin"]
+    },
+    {
+      id: "verifikasi-laporan",
+      label: "Verifikasi Laporan",
+      icon: "check",
+      roles: ["petugas_puskeswan", "admin"]
     },
     {
       id: "ranking",
@@ -218,12 +313,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       id: "focus-unit",
       label: "Wilayah Saya",
       icon: "pin",
-      roles: ["petugas_puskeswan", "peternak"],
-      primary: true
+      roles: ["petugas_puskeswan", "peternak"]
     }
   ];
 
   const ZONE_ORDER = ["Rendah", "Sedang", "Tinggi", "Sangat Tinggi"];
+
+  const JENIS_SAPI_LABEL = {
+    semua: "Semua Jenis Sapi",
+    sapi_potong: "Sapi Potong",
+    sapi_perah: "Sapi Perah"
+  };
 
   const ZONE_SEVERITY = {
     Rendah: 0,
@@ -296,6 +396,15 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadToken: 0,
     isLoading: false,
     periodeError: null,
+    jenisSapi: "semua",
+    peternakTotal: null,
+    peternakTotalSource: null,
+    peternakTotalsByJenis: null,
+    peternakTotalsSource: null,
+    peternakTotalsScope: null,
+    peternakProfile: null,
+    peternakProfileSource: null,
+    laporanSource: null,
     auth: null,
     hasFitBounds: false,
     recommendationToken: 0
@@ -380,6 +489,65 @@ document.addEventListener("DOMContentLoaded", async () => {
     const [min, max] = range;
     if (!Number.isFinite(min) || !Number.isFinite(max)) return "";
     return `${min.toFixed(2)}\u2013${max.toFixed(2)}`;
+  }
+
+  function jenisSapiLabel(value) {
+    return JENIS_SAPI_LABEL[value] || JENIS_SAPI_LABEL.semua;
+  }
+
+  function hashString(value) {
+    let hash = 0;
+    const text = String(value ?? "");
+    for (let i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) % 1000003;
+    }
+    return hash;
+  }
+
+  function desaForUnit(unitId) {
+    return DESA_CONTOH[String(unitId || "")] || "Desa Contoh";
+  }
+
+  // Jumlah peternak simulasi per kecamatan; dipakai hanya bila backend belum
+  // menyediakan total_peternak pada ringkasan.
+  function estimatePeternakCount(features) {
+    const total = (features || []).reduce((sum, feature) => {
+      const unitKey = feature.properties?._unitKey || "";
+      return sum + 16 + (hashString(unitKey) % 38);
+    }, 0);
+
+    if (state.jenisSapi === "sapi_perah") return Math.round(total * 0.32);
+    if (state.jenisSapi === "sapi_potong") return Math.round(total * 0.86);
+    return total;
+  }
+
+  async function postJSON(url, payload, method = "POST") {
+    const response = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      const error = new Error(
+        data?.error || data?.message || `HTTP ${response.status} untuk ${url}`
+      );
+      error.status = response.status;
+      error.payload = data;
+      throw error;
+    }
+
+    return data;
+  }
+
+  function isFallbackError(error) {
+    return !error?.status || error.status === 404;
   }
 
   const MONTH_NAMES = [
@@ -548,6 +716,91 @@ document.addEventListener("DOMContentLoaded", async () => {
     return "Rendah";
   }
 
+  // Bila backend menyediakan rincian per jenis sapi, tampilkan angka jenis
+  // terpilih tanpa mengubah skor asli yang tersimpan pada properti.
+  function jenisSapiSuffix() {
+    return state.jenisSapi === "sapi_potong" ? "potong" : "perah";
+  }
+
+  function typedMetricKeys(metric, suffix = jenisSapiSuffix()) {
+    if (metric === "population") {
+      return [`populasi_sapi_${suffix}`, `populasi_${suffix}`, `jumlah_sapi_${suffix}`];
+    }
+    if (metric === "cases") {
+      return [
+        `jumlah_terinfeksi_${suffix}`,
+        `kasus_pmk_${suffix}`,
+        `kasus_${suffix}`
+      ];
+    }
+    if (metric === "vaccine") {
+      return [
+        `cakupan_vaksin_${suffix}_pct`,
+        `cakupan_vaksin_pct_${suffix}`,
+        `cakupan_vaksin_${suffix}`,
+        `cakupan_vaksinasi_${suffix}_pct`
+      ];
+    }
+    if (metric === "zone") {
+      return [`kelas_zona_${suffix}`, `skor_komposit_${suffix}`];
+    }
+    return [];
+  }
+
+  function hasTypedMetric(features, metric) {
+    if (state.jenisSapi === "semua") return false;
+    const keys = typedMetricKeys(metric);
+
+    return (features || state.features || []).some((feature) =>
+      keys.some((key) => {
+        const value = feature.properties?.[key];
+        return value !== undefined && value !== null && value !== "";
+      })
+    );
+  }
+
+  function applyJenisSapiView(properties) {
+    if (!properties || state.jenisSapi === "semua") return;
+
+    const suffix = jenisSapiSuffix();
+    const read = (...keys) => {
+      for (const key of keys) {
+        const value = properties[key];
+        if (value !== undefined && value !== null && value !== "") return value;
+      }
+      return undefined;
+    };
+
+    const population = read(...typedMetricKeys("population", suffix));
+    if (population !== undefined) properties.populasi_sapi = population;
+
+    const cases = read(...typedMetricKeys("cases", suffix));
+    if (cases !== undefined) {
+      properties.jumlah_terinfeksi = cases;
+      properties.kasus_pmk = cases;
+    }
+
+    const vaccine = read(...typedMetricKeys("vaccine", suffix));
+    if (vaccine !== undefined) properties.cakupan_vaksin_pct = vaccine;
+
+    const score = read(`skor_komposit_${suffix}`);
+    if (score !== undefined) properties.skor_komposit = score;
+
+    const probability = read(`ai_probabilitas_${suffix}`);
+    if (probability !== undefined) properties.ai_probabilitas = probability;
+
+    const typedZone = properties[`kelas_zona_${suffix}`];
+    if (typedZone) {
+      properties.kelas_zona = typedZone;
+    } else if (score !== undefined) {
+      // Skor jenis sapi dipakai untuk klasifikasi ulang oleh resolveZone.
+      delete properties.kelas_zona;
+    }
+
+    const typedVaccine = properties[`status_vaksinasi_${suffix}`];
+    if (typedVaccine) properties.status_vaksinasi = typedVaccine;
+  }
+
   function prepareFeatures(data) {
     const features = Array.isArray(data?.features) ? data.features : [];
     const metadata = data?.metadata || {
@@ -574,6 +827,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     features.forEach((feature) => {
       if (!feature.properties) feature.properties = {};
+      applyJenisSapiView(feature.properties);
       feature.properties._unitKey = getUnitKey(feature.properties);
       feature.properties._zone = resolveZone(feature.properties, ranges);
       feature.properties._zoneKey = zoneKey(feature.properties._zone);
@@ -609,27 +863,35 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function loadZonasi(periode) {
-    const query = periode ? `?periode=${encodeURIComponent(periode)}` : "";
+    const query = new URLSearchParams();
+    if (periode) query.set("periode", periode);
+    if (state.jenisSapi !== "semua") query.set("jenis_sapi", state.jenisSapi);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
 
     try {
-      const data = await fetchJSON(`${API.zonasi}${query}`);
+      const data = await fetchJSON(`${API.zonasi}${suffix}`);
       return { data, source: "v1" };
     } catch (error) {
+      if (!isFallbackError(error)) throw error;
       console.warn("[SDSS] /api/v1/zonasi gagal, memakai /api/geojson:", error.message);
-      const data = await fetchJSON(`${API.legacyZonasi}${query}`);
+      const data = await fetchJSON(`${API.legacyZonasi}${suffix}`);
       return { data, source: "legacy" };
     }
   }
 
   async function loadSummary(periode) {
-    const query = periode ? `?periode=${encodeURIComponent(periode)}` : "";
+    const query = new URLSearchParams();
+    if (periode) query.set("periode", periode);
+    if (state.jenisSapi !== "semua") query.set("jenis_sapi", state.jenisSapi);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
 
     try {
-      const data = await fetchJSON(`${API.summary}${query}`);
+      const data = await fetchJSON(`${API.summary}${suffix}`);
       return { data, source: "v1" };
     } catch (error) {
+      if (!isFallbackError(error)) throw error;
       console.warn("[SDSS] /api/v1/summary gagal, memakai /api/summary:", error.message);
-      const data = await fetchJSON(`${API.legacySummary}${query}`);
+      const data = await fetchJSON(`${API.legacySummary}${suffix}`);
       return { data, source: "legacy" };
     }
   }
@@ -838,29 +1100,137 @@ document.addEventListener("DOMContentLoaded", async () => {
   function updateKpi(summary, features) {
     const fallback = computeSummaryFromFeatures(features);
     const data = summary || {};
-    const counts = {
-      ...fallback.zonasi_4_kelas,
-      ...normalizeZoneCounts(data.zonasi_4_kelas)
-    };
+    const typedPopulation = hasTypedMetric(features, "population");
+    const typedCases = hasTypedMetric(features, "cases");
+    const typedVaccine = hasTypedMetric(features, "vaccine");
+    const typedZone = hasTypedMetric(features, "zone");
+    const counts = typedZone
+      ? { ...fallback.zonasi_4_kelas }
+      : {
+          ...fallback.zonasi_4_kelas,
+          ...normalizeZoneCounts(data.zonasi_4_kelas)
+        };
 
-    const population = data.total_populasi_sapi ?? data.total_populasi ?? fallback.total_populasi_sapi;
-    const cases =
-      data.total_kasus_pmk ??
-      data.total_kasus ??
-      data.total_terinfeksi ??
-      fallback.total_kasus_pmk;
-    const vaccine =
-      data.rata_cakupan_vaksin ??
-      data.rata_rata_cakupan_vaksin ??
-      data.cakupan_vaksin_rata ??
-      fallback.rata_cakupan_vaksin;
+    const population = typedPopulation
+      ? fallback.total_populasi_sapi
+      : data.total_populasi_sapi ?? data.total_populasi ?? fallback.total_populasi_sapi;
+    const cases = typedCases
+      ? fallback.total_kasus_pmk
+      : data.total_kasus_pmk ??
+        data.total_kasus ??
+        data.total_terinfeksi ??
+        fallback.total_kasus_pmk;
+    const vaccine = typedVaccine
+      ? fallback.rata_cakupan_vaksin
+      : data.rata_cakupan_vaksin ??
+        data.rata_rata_cakupan_vaksin ??
+        data.cakupan_vaksin_rata ??
+        fallback.rata_cakupan_vaksin;
+
+    const summaryPeternak =
+      data.total_peternak ?? data.jumlah_peternak ?? data.total_peternak_aktif;
+    const hasSummaryPeternak =
+      summaryPeternak !== undefined &&
+      summaryPeternak !== null &&
+      Number.isFinite(Number(summaryPeternak));
+    const cachedPeternak =
+      state.jenisSapi === "semua"
+        ? state.peternakTotal
+        : state.peternakTotalsByJenis?.[state.jenisSapi] ?? null;
+    const useSummaryPeternak = hasSummaryPeternak && state.jenisSapi === "semua";
+    const peternakTotal = useSummaryPeternak
+      ? Number(summaryPeternak)
+      : cachedPeternak ?? estimatePeternakCount(features);
+
+    if (useSummaryPeternak) {
+      state.peternakTotal = Number(summaryPeternak);
+      state.peternakTotalSource = "api";
+    } else if (cachedPeternak != null) {
+      state.peternakTotalSource =
+        state.peternakTotalsSource === "api" ? "api" : "simulasi";
+    } else {
+      state.peternakTotalSource = "simulasi";
+    }
 
     document.getElementById("kpi-populasi").textContent = formatNumber(population);
     document.getElementById("kpi-kasus").textContent = formatNumber(cases);
     document.getElementById("kpi-vaksin").textContent = formatPercent(vaccine);
     document.getElementById("kpi-tinggi").textContent = formatNumber(counts.sangat_tinggi ?? 0);
+    document.getElementById("kpi-peternak").textContent = formatNumber(peternakTotal);
+    document.getElementById("kpi-peternak-sub").textContent =
+      state.peternakTotalSource === "api" ? "Terdaftar aktif" : "Data simulasi";
 
+    updateJenisSapiUi();
     updateDataSourceLabel(summary);
+  }
+
+  function updateJenisSapiUi() {
+    const select = document.getElementById("jenis-sapi-select");
+    const status = document.getElementById("jenis-sapi-status");
+    const hint = document.getElementById("jenis-sapi-hint");
+    const typeLabel = jenisSapiLabel(state.jenisSapi);
+    const typedPopulation = hasTypedMetric(state.features, "population");
+    const typedCases = hasTypedMetric(state.features, "cases");
+    const typedVaccine = hasTypedMetric(state.features, "vaccine");
+    const typedZone = hasTypedMetric(state.features, "zone");
+    const hasTypedData = typedPopulation || typedCases || typedVaccine || typedZone;
+
+    if (select && select.value !== state.jenisSapi) {
+      select.value = state.jenisSapi;
+    }
+
+    if (status) {
+      status.textContent =
+        state.jenisSapi === "semua"
+          ? "Semua"
+          : state.jenisSapi === "sapi_potong"
+            ? "Potong"
+            : "Perah";
+    }
+
+    if (hint) {
+      if (state.jenisSapi === "semua") {
+        hint.textContent =
+          "Filter populasi, kasus, dan vaksinasi menurut jenis sapi.";
+      } else if (!hasTypedData) {
+        hint.textContent =
+          "Rincian per jenis sapi belum tersedia dari server; KPI, peta, dan tabel masih menampilkan total gabungan.";
+      } else if (!typedPopulation || !typedCases || !typedVaccine) {
+        hint.textContent = `Sebagian data ${typeLabel.toLowerCase()} tersedia; metrik yang belum tersedia ditandai (total).`;
+      } else {
+        hint.textContent = `Menampilkan data ${typeLabel.toLowerCase()} pada periode terpilih.`;
+      }
+    }
+
+    const labels = {
+      semua: { populasi: "Populasi Sapi", kasus: "Kasus Terlapor", vaksin: "Rerata Vaksin" },
+      sapi_potong: {
+        populasi: "Populasi Sapi Potong",
+        kasus: "Kasus Sapi Potong",
+        vaksin: "Vaksin Sapi Potong"
+      },
+      sapi_perah: {
+        populasi: "Populasi Sapi Perah",
+        kasus: "Kasus Sapi Perah",
+        vaksin: "Vaksin Sapi Perah"
+      }
+    };
+    const active =
+      state.jenisSapi === "semua"
+        ? labels.semua
+        : {
+            populasi: typedPopulation ? labels[state.jenisSapi].populasi : "Populasi Sapi (total)",
+            kasus: typedCases ? labels[state.jenisSapi].kasus : "Kasus Terlapor (total)",
+            vaksin: typedVaccine ? labels[state.jenisSapi].vaksin : "Rerata Vaksin (total)"
+          };
+
+    const populationLabel = document.getElementById("kpi-populasi-label");
+    const caseLabel = document.getElementById("kpi-kasus-label");
+    const vaccineLabel = document.getElementById("kpi-vaksin-label");
+
+    if (populationLabel) populationLabel.textContent = active.populasi;
+    if (caseLabel) caseLabel.textContent = active.kasus;
+    if (vaccineLabel) vaccineLabel.textContent = active.vaksin;
   }
 
   function updateDataSourceLabel(summary) {
@@ -1117,6 +1487,42 @@ document.addEventListener("DOMContentLoaded", async () => {
     return items.length ? items : fallback;
   }
 
+  // Status vaksinasi adalah informasi tambahan (display-only) dan tidak
+  // mengubah skor AHP/SAW maupun kelas zona.
+  function vaccinationStatusText(properties, rec) {
+    const p = properties || {};
+    const explicit = rec.status_vaksinasi ?? p.status_vaksinasi;
+
+    if (explicit && typeof explicit === "object") {
+      const parts = [];
+      const status = explicit.status || explicit.label;
+      if (status) parts.push(String(status));
+      const coverage = explicit.cakupan_pct ?? explicit.cakupan_vaksin_pct;
+      if (coverage !== undefined && coverage !== null) {
+        parts.push(`cakupan ${formatPercent(coverage)}`);
+      }
+      if (explicit.jenis_vaksin) parts.push(`vaksin ${explicit.jenis_vaksin}`);
+      const last = explicit.tanggal_terakhir || explicit.tanggal;
+      if (last) parts.push(`terakhir ${last}`);
+      if (parts.length) return parts.join("; ");
+    } else if (typeof explicit === "string" && explicit.trim()) {
+      return explicit.trim();
+    }
+
+    const coverageRaw = rec.cakupan_vaksin_pct ?? p.cakupan_vaksin_pct;
+    const coverage = Number(coverageRaw);
+    if (!Number.isFinite(coverage)) {
+      return "Belum ada data vaksinasi untuk periode ini. Status tidak mengubah skor zona.";
+    }
+
+    const label =
+      coverage >= 80 ? "Cakupan memadai" : coverage >= 50 ? "Cakupan sebagian" : "Cakupan rendah";
+    const last = rec.vaksinasi_terakhir ?? p.vaksinasi_terakhir;
+    const lastText = last ? `; vaksinasi terakhir ${last}` : "";
+
+    return `${label} (${coverage.toFixed(1)}%${lastText}). Status informasi; tidak mengubah skor zona.`;
+  }
+
   function buildRecommendationCard(properties, backend = {}) {
     const p = properties || {};
     const rec = backend && typeof backend === "object" ? backend : {};
@@ -1195,6 +1601,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         <section class="rec-section">
           <div class="rec-label">Status Zona</div>
           <div class="rec-value">${escapeHtml(statusZona)}</div>
+        </section>
+        <section class="rec-section">
+          <div class="rec-label">Status Vaksinasi</div>
+          <div class="rec-value rec-value-note">${escapeHtml(vaccinationStatusText(p, rec))}</div>
         </section>
         <section class="rec-section">
           <div class="rec-label">Faktor Dominan (SHAP)</div>
@@ -1406,7 +1816,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         exportData: false,
         printReport: false,
         viewRanking: false,
-        viewXai: false
+        viewXai: false,
+        inputVaccination: false,
+        verifyReports: false,
+        manageLivestock: false,
+        reportDisease: false
       }
     );
   }
@@ -1457,84 +1871,65 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (!role) return null;
 
-    const demo = DEMO_USERS[role] || {};
-    const capabilities = getCapabilities(role);
-    const hasBackendRole = Boolean(rawRole);
-    let unitId =
+    const unitId =
       candidate.unit_id ??
       candidate.unitId ??
       candidate.wilayah_id ??
       candidate.kecamatan_id ??
-      demo.unit_id ??
       null;
-    let unitName =
+    const unitName =
       candidate.unit_nama ??
       candidate.unitNama ??
       candidate.wilayah_nama ??
       candidate.kecamatan ??
-      demo.unit_nama ??
       null;
-
-    if (!capabilities.viewAll && !unitId) {
-      unitId = demo.unit_id ?? null;
-      unitName = unitName || demo.unit_nama || null;
-    }
 
     return {
       role,
-      username: candidate.username ?? demo.username ?? null,
+      username: candidate.username ?? null,
       nama:
         candidate.nama ??
         candidate.name ??
         candidate.nama_lengkap ??
-        demo.nama ??
         ROLE_META[role].label,
       unit_id: unitId,
       unit_nama: unitName,
       permissions: Array.isArray(candidate.permissions) ? candidate.permissions : [],
-      demo: Boolean(demoMode || root.demo || candidate.demo || !hasBackendRole)
+      demo: Boolean(demoMode || root.demo || candidate.demo)
     };
   }
 
   const AuthService = {
-    async login(role) {
-      try {
-        const demo = DEMO_USERS[role] || {};
-        const body = { role, username: demo.username || role };
-        // Backend memakai 33.09.01 sebagai default; kirim unit demo agar
-        // scope frontend dan session backend konsisten di Cepogo (33.09.03).
-        if (demo.unit_id) body.unit_id = demo.unit_id;
+    async login(username, password) {
+      const response = await fetch(API.login, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ username, password })
+      });
 
-        const response = await fetch(API.login, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(body)
-        });
+      const payload = await response.json().catch(() => ({}));
 
-        if (!response.ok) {
-          const error = new Error(`HTTP ${response.status} untuk ${API.login}`);
-          error.status = response.status;
-          throw error;
-        }
-
-        const payload = await response.json().catch(() => ({}));
-        return (
-          normalizeAuthUser(payload, role, false) || {
-            ...DEMO_USERS[role],
-            role,
-            demo: true
-          }
+      if (!response.ok) {
+        const error = new Error(
+          payload?.error ||
+            payload?.message ||
+            `Login gagal (HTTP ${response.status}).`
         );
-      } catch (error) {
-        // Jangan diam-diam melewati penolakan autentikasi dari backend.
-        if (error.status === 401 || error.status === 403) throw error;
-        console.warn("[SDSS] Login API belum tersedia, memakai sesi demo:", error.message);
-        return { ...DEMO_USERS[role], role, demo: true };
+        error.status = response.status;
+        throw error;
       }
+
+      const user = normalizeAuthUser(payload, payload?.user?.role, false);
+      if (!user) {
+        const error = new Error("Response login tidak memuat peran pengguna.");
+        error.status = 500;
+        throw error;
+      }
+      return user;
     },
 
     async me(storedUser = null) {
@@ -1634,25 +2029,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     element.classList.toggle("is-error", Boolean(isError));
   }
 
-  function renderLoginRoles() {
-    const grid = document.getElementById("login-role-grid");
-    if (!grid) return;
+  function bindLoginForm() {
+    const form = document.getElementById("login-form");
+    if (!form) return;
 
-    grid.innerHTML = "";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const username = document.getElementById("login-username")?.value.trim() || "";
+      const password = document.getElementById("login-password")?.value || "";
 
-    Object.entries(ROLE_META).forEach(([role, meta]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "login-role-btn";
-      button.dataset.role = role;
-      button.innerHTML = `
-        <span class="login-role-avatar">${meta.short}</span>
-        <span class="login-role-name">${meta.label}</span>
-        <span class="login-role-desc">${meta.desc}</span>
-        <span class="login-role-perm">${meta.permission}</span>
-      `;
-      button.addEventListener("click", () => handleLogin(role));
-      grid.appendChild(button);
+      if (!username || !password) {
+        setLoginStatus("Username dan password wajib diisi.", true);
+        return;
+      }
+
+      handleLogin(username, password);
+    });
+
+    document.getElementById("btn-toggle-password")?.addEventListener("click", (event) => {
+      const input = document.getElementById("login-password");
+      const button = event.currentTarget;
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "Sembunyi" : "Lihat";
+      button.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
+      button.setAttribute("aria-pressed", String(show));
     });
   }
 
@@ -1662,7 +2064,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     overlay.classList.remove("hidden");
     setLoginStatus("");
     window.setTimeout(() => {
-      overlay.querySelector(".login-role-btn")?.focus();
+      document.getElementById("login-username")?.focus();
     }, 30);
   }
 
@@ -1762,7 +2164,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   function applyAuthSession(user) {
+    const previousUsername = state.auth?.username || null;
     state.auth = user;
+
+    if (previousUsername !== (user?.username || null)) {
+      state.peternakProfile = null;
+      state.peternakProfileSource = null;
+      state.laporanSource = null;
+    }
+
     updateAuthUi();
 
     if (state.features.length) {
@@ -2069,6 +2479,1100 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // ========================================================
+  // 11B. PELAPORAN PETERNAK, VAKSINASI & VERIFIKASI LAPORAN
+  // ========================================================
+  const PETERNAK_STORAGE_KEY = "sdss.peternak.v1";
+  const LAPORAN_STORAGE_KEY = "sdss.laporan.v1";
+  const LAPORAN_STATUS_KEY = "sdss.laporan.status.v1";
+  const VAKSINASI_STORAGE_KEY = "sdss.vaksinasi.v1";
+
+  function normalizeJenisSapi(value) {
+    const key = String(value ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_");
+    if (key.includes("perah")) return "sapi_perah";
+    return "sapi_potong";
+  }
+
+  function normalizeLaporanStatus(value) {
+    const key = String(value ?? "").trim().toLowerCase();
+    if (key.includes("verif") || key === "acc" || key === "disetujui") {
+      return "Diverifikasi";
+    }
+    if (key.includes("tolak")) return "Ditolak";
+    return "Diajukan";
+  }
+
+  function unitNameById(unitId) {
+    const target = String(unitId || "");
+    const match = (state.features || []).find(
+      (feature) =>
+        String(feature.properties?.unit_id || feature.properties?._unitKey) === target
+    );
+    return match ? getUnitName(match.properties) : target || "-";
+  }
+
+  function formatDateShort(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+    if (!match) return value ? String(value) : "-";
+    const month = MONTH_NAMES[Number(match[2]) - 1] || match[2];
+    return `${Number(match[3])} ${month.slice(0, 3)} ${match[1]}`;
+  }
+
+  function readStatusOverrides() {
+    const raw = readLocalList(LAPORAN_STATUS_KEY, []);
+    const map = {};
+    raw.forEach((entry) => {
+      if (entry && entry.id) {
+        map[String(entry.id)] = normalizeLaporanStatus(entry.status);
+      }
+    });
+    return map;
+  }
+
+  function applyLaporanStatusOverride(id, status) {
+    const raw = readLocalList(LAPORAN_STATUS_KEY, []);
+    const index = raw.findIndex((entry) => String(entry?.id) === String(id));
+    const record = { id: String(id), status };
+    if (index >= 0) raw[index] = record;
+    else raw.push(record);
+    writeLocalList(LAPORAN_STATUS_KEY, raw);
+  }
+
+  function buildDemoPeternakProfile() {
+    const unitId = String(state.auth?.unit_id || "33.09.01");
+    const username = state.auth?.username || "peternak_demo";
+    const beef = 16 + (hashString(username) % 22);
+    const dairy = 3 + (hashString(`${username}-perah`) % 9);
+
+    return {
+      id: `demo-peternak-${unitId}`,
+      username,
+      nama: state.auth?.nama || "Peternak Contoh",
+      unit_id: unitId,
+      desa: desaForUnit(unitId),
+      jumlah_sapi_potong: beef,
+      jumlah_sapi_perah: dairy,
+      status: "Terdaftar",
+      demo: true
+    };
+  }
+
+  function buildDemoPeternakList() {
+    const records = (state.features || []).map((feature) => {
+      const properties = feature.properties || {};
+      const unitId = String(properties.unit_id || properties._unitKey || "");
+      const total = 16 + (hashString(unitId) % 38);
+      const dairy = Math.max(2, Math.round(total * 0.3));
+      return {
+        id: `demo-peternak-${unitId}`,
+        username: `peternak_${unitId.replace(/\./g, "")}`,
+        nama: `Kelompok Peternak ${getUnitName(properties)}`,
+        unit_id: unitId,
+        desa: desaForUnit(unitId),
+        jumlah_sapi_potong: total - dairy,
+        jumlah_sapi_perah: dairy,
+        status: "Terdaftar",
+        demo: true
+      };
+    });
+
+    if (!records.length) return [buildDemoPeternakProfile()];
+
+    const authUnit = String(state.auth?.unit_id || "");
+    if (authUnit) {
+      const index = records.findIndex((item) => item.unit_id === authUnit);
+      if (index >= 0) {
+        records[index] = {
+          ...records[index],
+          username: state.auth?.username || records[index].username,
+          nama: state.auth?.nama || records[index].nama
+        };
+      }
+    }
+
+    return records;
+  }
+
+  // Backend menyimpan satu pasangan jenis_sapi + jumlah_sapi per profil.
+  // Rincian potong/perah dari formulir dipertahankan di peramban agar tampilan
+  // tetap lengkap ketika server belum menyediakan kolom terpisah.
+  function resolvePeternakCounts(profile) {
+    const raw = profile && typeof profile === "object" ? profile : {};
+    const splitAvailable =
+      raw.jumlah_sapi_potong !== undefined || raw.jumlah_sapi_perah !== undefined;
+
+    if (splitAvailable) {
+      return {
+        potong: Math.max(0, Number(raw.jumlah_sapi_potong) || 0),
+        perah: Math.max(0, Number(raw.jumlah_sapi_perah) || 0)
+      };
+    }
+
+    const jumlah = Math.max(0, Number(raw.jumlah_sapi) || 0);
+    const jenis = String(raw.jenis_sapi || "campuran").toLowerCase();
+
+    if (jenis === "potong") return { potong: jumlah, perah: 0 };
+    if (jenis === "perah") return { potong: 0, perah: jumlah };
+
+    const saved = readLocalList(PETERNAK_STORAGE_KEY, []).find(
+      (item) =>
+        String(item.username || "").toLowerCase() ===
+          String(raw.username || "").toLowerCase() &&
+        String(item.unit_id || "") === String(raw.unit_id || "") &&
+        Number(item.jumlah_sapi ?? NaN) === jumlah
+    );
+    if (saved) {
+      return {
+        potong: Math.max(0, Number(saved.jumlah_sapi_potong) || 0),
+        perah: Math.max(0, Number(saved.jumlah_sapi_perah) || 0)
+      };
+    }
+
+    return { potong: jumlah, perah: 0 };
+  }
+
+  function withPeternakCounts(profile) {
+    if (!profile || typeof profile !== "object") return profile;
+    const { potong, perah } = resolvePeternakCounts(profile);
+    return {
+      ...profile,
+      jumlah_sapi_potong: potong,
+      jumlah_sapi_perah: perah
+    };
+  }
+
+  function hitungTotalPeternak(list) {
+    const totals = { semua: list.length, sapi_potong: 0, sapi_perah: 0 };
+    list.forEach((item) => {
+      const jenis = String(item?.jenis_sapi || "").toLowerCase();
+      if (jenis === "potong" || jenis === "campuran") totals.sapi_potong += 1;
+      if (jenis === "perah" || jenis === "campuran") totals.sapi_perah += 1;
+    });
+    return totals;
+  }
+
+  function applyPeternakTotals(list, source) {
+    const totals = hitungTotalPeternak(list);
+    state.peternakTotalsByJenis = totals;
+    state.peternakTotalsSource = source;
+    state.peternakTotalsScope = getAuthScopeUnitId() || "__all__";
+    state.peternakTotal = totals.semua;
+    state.peternakTotalSource = source === "api" ? "api" : "simulasi";
+    return totals;
+  }
+
+  async function loadPeternakList() {
+    const scope = getAuthScopeUnitId();
+    const suffix =
+      scope && scope !== "__scope_missing__"
+        ? `?unit_id=${encodeURIComponent(scope)}`
+        : "";
+    try {
+      const data = await fetchJSON(`${API.peternak}${suffix}`);
+      const list = (
+        Array.isArray(data) ? data : data?.data || data?.peternak || []
+      ).map((item) => withPeternakCounts(item));
+      applyPeternakTotals(list, "api");
+      return { data: list, source: "api" };
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+      const list = buildDemoPeternakList();
+      applyPeternakTotals(list, "local");
+      return { data: list, source: "local" };
+    }
+  }
+
+  async function loadPeternakProfile(force = false) {
+    if (!force && state.peternakProfile) return state.peternakProfile;
+
+    try {
+      const data = await fetchJSON(API.peternakMe);
+      const profile = data?.peternak || data?.data || data;
+      if (profile && typeof profile === "object") {
+        const normalized = withPeternakCounts(profile);
+        state.peternakProfile = normalized;
+        state.peternakProfileSource = "api";
+        return normalized;
+      }
+      throw new Error("Profil peternak tidak ditemukan pada respons server.");
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+
+      const localProfiles = readLocalList(PETERNAK_STORAGE_KEY, []);
+      const localMatch = localProfiles.find(
+        (item) =>
+          String(item.username || "").toLowerCase() ===
+            String(state.auth?.username || "").toLowerCase() &&
+          String(item.unit_id || "") === String(state.auth?.unit_id || "")
+      );
+      if (localMatch) {
+        const normalized = withPeternakCounts(localMatch);
+        state.peternakProfile = normalized;
+        state.peternakProfileSource = "local";
+        return normalized;
+      }
+
+      const { data: list, source } = await loadPeternakList();
+      const match =
+        list.find(
+          (item) =>
+            String(item.username || "").toLowerCase() ===
+            String(state.auth?.username || "").toLowerCase()
+        ) ||
+        list.find((item) => String(item.unit_id || "") === String(state.auth?.unit_id || ""));
+
+      if (match) {
+        state.peternakProfile = match;
+        state.peternakProfileSource = source;
+        return match;
+      }
+
+      const demo = buildDemoPeternakProfile();
+      state.peternakProfile = demo;
+      state.peternakProfileSource = "local";
+      return demo;
+    }
+  }
+
+  async function savePeternakProfile(profile, values) {
+    const beef = Math.max(0, Number(values.jumlah_sapi_potong) || 0);
+    const dairy = Math.max(0, Number(values.jumlah_sapi_perah) || 0);
+    const jenisSapi =
+      beef > 0 && dairy > 0 ? "campuran" : dairy > 0 ? "perah" : "potong";
+    const payload = {
+      nama:
+        profile.nama ||
+        state.auth?.nama ||
+        state.auth?.username ||
+        "Peternak Contoh",
+      unit_id: profile.unit_id || state.auth?.unit_id || null,
+      desa: profile.desa || desaForUnit(profile.unit_id || state.auth?.unit_id),
+      jenis_sapi: jenisSapi,
+      jumlah_sapi: beef + dairy,
+      jumlah_sapi_potong: beef,
+      jumlah_sapi_perah: dairy
+    };
+
+    const persistLocal = (record) => {
+      const stored = readLocalList(PETERNAK_STORAGE_KEY, []);
+      const index = stored.findIndex(
+        (item) =>
+          (item.id && record.id && String(item.id) === String(record.id)) ||
+          (String(item.username || "").toLowerCase() ===
+            String(record.username || "").toLowerCase() &&
+            String(item.unit_id || "") === String(record.unit_id || ""))
+      );
+      if (index >= 0) stored[index] = record;
+      else stored.push(record);
+      writeLocalList(PETERNAK_STORAGE_KEY, stored);
+    };
+
+    try {
+      const numericId = Number(profile.id);
+      const data =
+        Number.isFinite(numericId) && numericId > 0
+          ? await postJSON(API.peternak, { id: numericId, ...payload }, "PUT")
+          : await postJSON(API.peternak, payload);
+      const saved = data?.peternak || data?.data || data;
+      const next = withPeternakCounts({
+        ...profile,
+        ...payload,
+        ...(saved && typeof saved === "object" ? saved : {}),
+        id: saved?.id ?? profile.id,
+        demo: false
+      });
+      persistLocal({ ...next, jumlah_sapi_potong: beef, jumlah_sapi_perah: dairy });
+      state.peternakProfile = next;
+      state.peternakProfileSource = "api";
+      return { profile: next, source: "api" };
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+
+      const record = withPeternakCounts({
+        ...profile,
+        ...payload,
+        id: profile.id || `local-peternak-${Date.now()}`,
+        jumlah_sapi_potong: beef,
+        jumlah_sapi_perah: dairy,
+        updated_at: new Date().toISOString(),
+        demo: true
+      });
+      persistLocal(record);
+
+      state.peternakProfile = record;
+      state.peternakProfileSource = "local";
+      return { profile: record, source: "local" };
+    }
+  }
+
+  function buildDemoLaporanList() {
+    const periode = state.periode || new Date().toISOString().slice(0, 7);
+    return DEMO_LAPORAN_SEED.map((item) => ({
+      ...item,
+      tanggal: `${periode}-${item.hari}`,
+      kecamatan: unitNameById(item.unit_id),
+      sumber: "demo"
+    }));
+  }
+
+  function normalizeLaporanRecord(item, overrides) {
+    const raw = item && typeof item === "object" ? item : {};
+    const id = raw.id ?? raw.laporan_id ?? `lap-${hashString(JSON.stringify(raw))}`;
+    const unitId = String(raw.unit_id ?? raw.kecamatan_id ?? raw.wilayah_id ?? "");
+    const status =
+      overrides[String(id)] ||
+      normalizeLaporanStatus(raw.status ?? raw.status_laporan);
+
+    return {
+      id,
+      tanggal: String(
+        raw.tanggal ?? raw.tanggal_laporan ?? raw.created_at ?? ""
+      ).slice(0, 10),
+      peternak:
+        raw.peternak ??
+        raw.peternak_nama ??
+        raw.nama_peternak ??
+        raw.nama ??
+        raw.username ??
+        "Peternak",
+      desa: raw.desa ?? raw.nama_desa ?? "-",
+      unit_id: unitId,
+      kecamatan: raw.kecamatan ?? raw.unit_nama ?? unitNameById(unitId),
+      jenis_sapi: normalizeJenisSapi(raw.jenis_sapi ?? raw.jenis_ternak),
+      jumlah_terinfeksi: Number(
+        raw.jumlah_terinfeksi ?? raw.jumlah_sapi_sakit ?? raw.jumlah ?? 0
+      ),
+      gejala: raw.gejala ?? raw.gejala_utama ?? "-",
+      status,
+      catatan: raw.catatan ?? "",
+      source: raw.source ?? raw.sumber ?? null
+    };
+  }
+
+  function applyReportScope(list) {
+    const scopeUnit = getAuthScopeUnitId();
+    if (!scopeUnit) return list;
+    return list.filter((item) => String(item.unit_id) === String(scopeUnit));
+  }
+
+  async function loadLaporanList(status = "") {
+    const overrides = readStatusOverrides();
+    let rawList = [];
+    let source = "local";
+
+    try {
+      const data = await fetchJSON(API.laporanPenyakit);
+      rawList = Array.isArray(data) ? data : data?.data || data?.laporan || [];
+      source = "api";
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+      const drafts = readLocalList(LAPORAN_STORAGE_KEY, []);
+      rawList = [...buildDemoLaporanList(), ...drafts];
+    }
+
+    const normalized = rawList.map((item) => normalizeLaporanRecord(item, overrides));
+    const filtered = status
+      ? normalized.filter((item) => item.status === status)
+      : normalized;
+
+    state.laporanSource = source;
+    return { data: applyReportScope(filtered), source };
+  }
+
+  async function submitDiseaseReport(payload) {
+    try {
+      const data = await postJSON(API.laporanPenyakit, payload);
+      return { data: data?.laporan || data?.data || data, source: "api" };
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+
+      const stored = readLocalList(LAPORAN_STORAGE_KEY, []);
+      const record = {
+        id: `local-laporan-${Date.now()}`,
+        ...payload,
+        status: "Diajukan",
+        created_at: new Date().toISOString(),
+        source: "local"
+      };
+      stored.push(record);
+      writeLocalList(LAPORAN_STORAGE_KEY, stored);
+      return { data: record, source: "local" };
+    }
+  }
+
+  async function submitVaccinationReport(payload) {
+    try {
+      const data = await postJSON(API.vaksinasi, payload);
+      return { data: data?.vaksinasi || data?.data || data, source: "api" };
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+
+      const stored = readLocalList(VAKSINASI_STORAGE_KEY, []);
+      stored.push({
+        id: `local-vaksinasi-${Date.now()}`,
+        ...payload,
+        created_at: new Date().toISOString(),
+        source: "local"
+      });
+      writeLocalList(VAKSINASI_STORAGE_KEY, stored);
+      return { source: "local" };
+    }
+  }
+
+  async function verifyDiseaseReport(item, status) {
+    try {
+      await postJSON(
+        `${API.laporanPenyakit}/${encodeURIComponent(item.id)}/verifikasi`,
+        { status }
+      );
+      return "api";
+    } catch (error) {
+      if (!isFallbackError(error)) throw error;
+
+      if (item.source === "local") {
+        const stored = readLocalList(LAPORAN_STORAGE_KEY, []);
+        const index = stored.findIndex(
+          (entry) => String(entry.id) === String(item.id)
+        );
+        if (index >= 0) {
+          stored[index] = {
+            ...stored[index],
+            status,
+            diverifikasi_at: new Date().toISOString()
+          };
+          writeLocalList(LAPORAN_STORAGE_KEY, stored);
+        }
+        applyLaporanStatusOverride(item.id, status);
+        return "local";
+      }
+
+      if (item.source === "demo") {
+        applyLaporanStatusOverride(item.id, status);
+        return "local";
+      }
+
+      throw error;
+    }
+  }
+
+  function setFormMessage(id, message, type = "info") {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.className = `case-message${message ? ` is-${type}` : " hidden"}`;
+    element.textContent = message || "";
+  }
+
+  function switchTernakTab(tab) {
+    document.querySelectorAll("[data-ternak-tab]").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.ternakTab === tab);
+    });
+    document.getElementById("ternak-tab-profil")?.classList.toggle("hidden", tab !== "profil");
+    document.getElementById("ternak-tab-laporan")?.classList.toggle("hidden", tab !== "laporan");
+  }
+
+  function renderTernakIdentity(profile) {
+    const element = document.getElementById("ternak-identity");
+    if (!element) return;
+    const unitName = unitNameById(profile.unit_id) || profile.kecamatan || "-";
+    element.innerHTML = `
+      <strong>${escapeHtml(profile.nama || "Peternak")}</strong>
+      <span>Desa ${escapeHtml(profile.desa || "-")} &bull; Kecamatan ${escapeHtml(unitName)}</span>
+      <span class="ternak-identity-status">Status: ${escapeHtml(profile.status || "Terdaftar")}${
+        state.peternakProfileSource === "local" ? " &bull; data simulasi" : ""
+      }</span>
+    `;
+  }
+
+  function hideTernakModal() {
+    document.getElementById("ternak-overlay")?.classList.add("hidden");
+  }
+
+  async function openTernakModal(tab = "profil") {
+    const capabilities = getCapabilities(state.auth?.role);
+    if (!capabilities.manageLivestock && !capabilities.reportDisease) {
+      showToast("Peran Anda tidak memiliki akses pelaporan peternak.", "error");
+      return;
+    }
+
+    const overlay = document.getElementById("ternak-overlay");
+    if (!overlay) return;
+
+    const activeTab =
+      tab === "profil" && !capabilities.manageLivestock
+        ? "laporan"
+        : tab === "laporan" && !capabilities.reportDisease
+          ? "profil"
+          : tab;
+
+    switchTernakTab(activeTab);
+    setFormMessage("ternak-message", "");
+    setFormMessage("lapor-message", "");
+    overlay.classList.remove("hidden");
+
+    const dateInput = document.getElementById("lapor-tanggal");
+    if (dateInput && !dateInput.value) {
+      dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+    const reportType = document.getElementById("lapor-jenis-sapi");
+    if (reportType && state.jenisSapi !== "semua") {
+      reportType.value = state.jenisSapi;
+    }
+
+    try {
+      const profile = await loadPeternakProfile(true);
+      renderTernakIdentity(profile);
+      document.getElementById("ternak-scope-note").textContent =
+        `Peternak: ${profile.nama || state.auth?.nama || "-"} • Desa ${
+          profile.desa || desaForUnit(profile.unit_id)
+        }`;
+      document.getElementById("ternak-potong").value = Number(
+        profile.jumlah_sapi_potong ?? 0
+      );
+      document.getElementById("ternak-perah").value = Number(
+        profile.jumlah_sapi_perah ?? 0
+      );
+    } catch (error) {
+      console.error("[SDSS] Gagal memuat profil peternak:", error);
+      if (error.status === 401 || error.status === 403) {
+        setFormMessage(
+          "ternak-message",
+          error.message || "Sesi Anda ditolak server. Silakan masuk kembali.",
+          "error"
+        );
+      } else {
+        setFormMessage(
+          "ternak-message",
+          "Profil peternak belum dapat dimuat. Coba lagi.",
+          "error"
+        );
+      }
+    }
+  }
+
+  async function handlePeternakSubmit(event) {
+    event.preventDefault();
+    if (!getCapabilities(state.auth?.role).manageLivestock) {
+      showToast("Peran Anda tidak memiliki izin memperbarui data ternak.", "error");
+      return;
+    }
+
+    const beef = Number.parseInt(document.getElementById("ternak-potong")?.value, 10);
+    const dairy = Number.parseInt(document.getElementById("ternak-perah")?.value, 10);
+
+    if (
+      !Number.isFinite(beef) ||
+      !Number.isFinite(dairy) ||
+      beef < 0 ||
+      dairy < 0 ||
+      beef + dairy < 1
+    ) {
+      setFormMessage(
+        "ternak-message",
+        "Isi jumlah sapi potong dan/atau sapi perah dengan angka yang valid.",
+        "error"
+      );
+      return;
+    }
+
+    const button = document.getElementById("btn-submit-ternak");
+    if (button) button.disabled = true;
+
+    try {
+      const profile = state.peternakProfile || (await loadPeternakProfile());
+      const result = await savePeternakProfile(profile, {
+        jumlah_sapi_potong: beef,
+        jumlah_sapi_perah: dairy
+      });
+
+      renderTernakIdentity(result.profile);
+      setFormMessage(
+        "ternak-message",
+        result.source === "api"
+          ? "Data ternak berhasil disimpan ke server."
+          : "Data ternak tersimpan di peramban (mode lokal) dan menunggu sinkronisasi backend.",
+        "success"
+      );
+      showToast(
+        result.source === "api"
+          ? "Data ternak berhasil diperbarui."
+          : "Data ternak tersimpan secara lokal (prototipe).",
+        result.source === "api" ? "success" : "info"
+      );
+    } catch (error) {
+      console.error("[SDSS] Gagal menyimpan data ternak:", error);
+      setFormMessage(
+        "ternak-message",
+        error.status === 401 || error.status === 403
+          ? error.message || "Sesi Anda ditolak server."
+          : error.message || "Gagal menyimpan data ternak. Coba lagi.",
+        "error"
+      );
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function handleLaporSubmit(event) {
+    event.preventDefault();
+    if (!getCapabilities(state.auth?.role).reportDisease) {
+      showToast("Peran Anda tidak memiliki izin melaporkan penyakit.", "error");
+      return;
+    }
+
+    const tanggal = document.getElementById("lapor-tanggal")?.value;
+    const jenisSapi = document.getElementById("lapor-jenis-sapi")?.value;
+    const jumlah = Number.parseInt(document.getElementById("lapor-jumlah")?.value, 10);
+    const gejala = document.getElementById("lapor-gejala")?.value || "-";
+    const catatan = document.getElementById("lapor-catatan")?.value.trim() || "";
+
+    if (!tanggal || !jenisSapi || !Number.isFinite(jumlah) || jumlah < 1) {
+      setFormMessage(
+        "lapor-message",
+        "Lengkapi tanggal, jenis sapi, dan jumlah ternak terinfeksi.",
+        "error"
+      );
+      return;
+    }
+
+    const button = document.getElementById("btn-submit-lapor");
+    if (button) button.disabled = true;
+
+    try {
+      const profile = state.peternakProfile || (await loadPeternakProfile());
+      const numericPeternakId = Number(profile.id);
+      const payload = {
+        tanggal,
+        unit_id: profile.unit_id || state.auth?.unit_id || null,
+        desa: profile.desa || desaForUnit(profile.unit_id || state.auth?.unit_id),
+        jenis_sapi: jenisSapi === "sapi_perah" ? "perah" : "potong",
+        jumlah_terinfeksi: jumlah,
+        gejala,
+        catatan,
+        peternak: profile.nama || state.auth?.nama || null,
+        username: state.auth?.username || null
+      };
+      if (Number.isFinite(numericPeternakId) && numericPeternakId > 0) {
+        payload.peternak_id = numericPeternakId;
+      }
+
+      const result = await submitDiseaseReport(payload);
+      setFormMessage(
+        "lapor-message",
+        result.source === "api"
+          ? "Laporan penyakit terkirim dan menunggu verifikasi Puskeswan."
+          : "Laporan tersimpan di peramban (mode lokal). Puskeswan dapat melihatnya pada daftar verifikasi di peramban yang sama.",
+        "success"
+      );
+      showToast(
+        result.source === "api"
+          ? "Laporan penyakit berhasil dikirim."
+          : "Laporan penyakit tersimpan secara lokal (prototipe).",
+        result.source === "api" ? "success" : "info"
+      );
+
+      document.getElementById("lapor-jumlah").value = "";
+      document.getElementById("lapor-catatan").value = "";
+    } catch (error) {
+      console.error("[SDSS] Gagal mengirim laporan penyakit:", error);
+      setFormMessage(
+        "lapor-message",
+        error.status === 401 || error.status === 403
+          ? error.message || "Sesi Anda ditolak server."
+          : error.message || "Gagal mengirim laporan penyakit. Coba lagi.",
+        "error"
+      );
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function populateScopedUnitSelect(select, placeholder = "Pilih kecamatan") {
+    if (!select) return;
+
+    const scopedUnit = getAuthScopeUnitId();
+    const features = [...(state.features || [])].sort((a, b) =>
+      getUnitName(a.properties).localeCompare(getUnitName(b.properties), "id", {
+        sensitivity: "base"
+      })
+    );
+
+    select.innerHTML = "";
+
+    if (!features.length) {
+      const option = document.createElement("option");
+      option.value = scopedUnit && scopedUnit !== "__scope_missing__" ? scopedUnit : "";
+      option.textContent = scopedUnit
+        ? state.auth?.unit_nama || scopedUnit
+        : placeholder;
+      select.appendChild(option);
+      select.disabled = true;
+      return;
+    }
+
+    features.forEach((feature) => {
+      const properties = feature.properties || {};
+      const unitId = properties.unit_id || properties._unitKey || "";
+      if (
+        scopedUnit &&
+        scopedUnit !== "__scope_missing__" &&
+        String(unitId) !== String(scopedUnit)
+      ) {
+        return;
+      }
+      const option = document.createElement("option");
+      option.value = unitId;
+      option.textContent = `Kecamatan ${getUnitName(properties)} (${unitId})`;
+      select.appendChild(option);
+    });
+
+    if (scopedUnit && scopedUnit !== "__scope_missing__") {
+      select.value = scopedUnit;
+      select.disabled = true;
+    } else {
+      select.disabled = false;
+      if (!select.value && select.options.length) select.selectedIndex = 0;
+    }
+  }
+
+  function hideVaksinasiModal() {
+    document.getElementById("vaksinasi-overlay")?.classList.add("hidden");
+  }
+
+  function openVaksinasiModal() {
+    const capabilities = getCapabilities(state.auth?.role);
+    if (!capabilities.inputVaccination) {
+      showToast("Peran Anda tidak memiliki izin input vaksinasi.", "error");
+      return;
+    }
+
+    const overlay = document.getElementById("vaksinasi-overlay");
+    const form = document.getElementById("vaksinasi-form");
+    if (!overlay || !form) return;
+
+    form.reset();
+    setFormMessage("vaksinasi-message", "");
+    populateScopedUnitSelect(
+      document.getElementById("vaksinasi-unit"),
+      "Pilih kecamatan pelaksanaan"
+    );
+
+    const scopedUnit = getAuthScopeUnitId();
+    document.getElementById("vaksinasi-scope-note").textContent = scopedUnit
+      ? `Wilayah tugas terikat: ${state.auth?.unit_nama || unitNameById(scopedUnit)}`
+      : "Akses penuh: pilih wilayah kecamatan pelaksanaan vaksinasi.";
+
+    const dateInput = document.getElementById("vaksinasi-tanggal");
+    if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
+
+    const typeSelect = document.getElementById("vaksinasi-jenis-sapi");
+    if (typeSelect && state.jenisSapi !== "semua") typeSelect.value = state.jenisSapi;
+
+    overlay.classList.remove("hidden");
+    window.setTimeout(() => document.getElementById("vaksinasi-jumlah")?.focus(), 50);
+  }
+
+  function hitungCakupanVaksinasi(unitId, jenisSapi, jumlahDosis) {
+    const feature = (state.features || []).find(
+      (item) =>
+        String(item.properties?.unit_id || item.properties?._unitKey) ===
+        String(unitId)
+    );
+    const properties = feature?.properties || {};
+    const suffix = jenisSapi === "sapi_perah" ? "perah" : "potong";
+    const population = Number(
+      properties[`populasi_sapi_${suffix}`] ?? properties.populasi_sapi ?? 0
+    );
+    const current = Number(
+      properties[`cakupan_vaksin_${suffix}_pct`] ??
+        properties.cakupan_vaksin_pct ??
+        0
+    );
+    if (!Number.isFinite(population) || population <= 0) {
+      return Number.isFinite(current) ? current : 0;
+    }
+    const tambahan = (Math.max(0, Number(jumlahDosis) || 0) / population) * 100;
+    return Math.min(100, Math.max(0, current + tambahan));
+  }
+
+  async function handleVaksinasiSubmit(event) {
+    event.preventDefault();
+    if (!getCapabilities(state.auth?.role).inputVaccination) {
+      showToast("Peran Anda tidak memiliki izin input vaksinasi.", "error");
+      return;
+    }
+
+    const unitId = document.getElementById("vaksinasi-unit")?.value;
+    const tanggal = document.getElementById("vaksinasi-tanggal")?.value;
+    const jumlah = Number.parseInt(
+      document.getElementById("vaksinasi-jumlah")?.value,
+      10
+    );
+    const jenisSapi = document.getElementById("vaksinasi-jenis-sapi")?.value;
+    const jenisVaksin = document.getElementById("vaksinasi-jenis-vaksin")?.value;
+    const catatan = document.getElementById("vaksinasi-catatan")?.value.trim() || "";
+
+    if (
+      !unitId ||
+      !tanggal ||
+      !Number.isFinite(jumlah) ||
+      jumlah < 1 ||
+      !jenisSapi ||
+      !jenisVaksin
+    ) {
+      setFormMessage(
+        "vaksinasi-message",
+        "Lengkapi wilayah, tanggal, jumlah dosis, jenis sapi, dan jenis vaksin.",
+        "error"
+      );
+      return;
+    }
+
+    const button = document.getElementById("btn-submit-vaksinasi");
+    if (button) button.disabled = true;
+
+    try {
+      const payload = {
+        unit_id: unitId,
+        periode: tanggal.slice(0, 7),
+        tanggal,
+        jenis_sapi: jenisSapi,
+        jenis_vaksin: jenisVaksin,
+        jumlah_tervaksin: jumlah,
+        cakupan_vaksin_pct: Number(
+          hitungCakupanVaksinasi(unitId, jenisSapi, jumlah).toFixed(1)
+        ),
+        catatan
+      };
+
+      const result = await submitVaccinationReport(payload);
+      setFormMessage(
+        "vaksinasi-message",
+        result.source === "api"
+          ? "Laporan vaksinasi berhasil disimpan. Cakupan wilayah akan diperbarui."
+          : "Laporan vaksinasi tersimpan di peramban (mode lokal) dan menunggu sinkronisasi backend.",
+        "success"
+      );
+      showToast(
+        result.source === "api"
+          ? "Laporan vaksinasi berhasil dicatat."
+          : "Laporan vaksinasi tersimpan secara lokal (prototipe).",
+        result.source === "api" ? "success" : "info"
+      );
+
+      if (result.source === "api") {
+        window.setTimeout(() => {
+          hideVaksinasiModal();
+          loadData(state.periode);
+        }, 1200);
+      }
+    } catch (error) {
+      console.error("[SDSS] Gagal menyimpan laporan vaksinasi:", error);
+      setFormMessage(
+        "vaksinasi-message",
+        error.status === 401 || error.status === 403
+          ? error.message || "Sesi Anda ditolak server."
+          : error.message || "Gagal menyimpan laporan vaksinasi. Coba lagi.",
+        "error"
+      );
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function hideLaporanModal() {
+    document.getElementById("laporan-overlay")?.classList.add("hidden");
+  }
+
+  function renderLaporanTable(list, source) {
+    const tbody = document.getElementById("laporan-body");
+    if (!tbody) return;
+
+    tbody.innerHTML = "";
+
+    if (!list.length) {
+      const row = document.createElement("tr");
+      row.innerHTML =
+        '<td colspan="8" class="text-center">Tidak ada laporan pada filter ini.</td>';
+      tbody.appendChild(row);
+    }
+
+    list.forEach((item) => {
+      const row = document.createElement("tr");
+      const statusClass =
+        item.status === "Diverifikasi"
+          ? "is-verified"
+          : item.status === "Ditolak"
+            ? "is-rejected"
+            : "is-pending";
+      const canVerify = item.status === "Diajukan";
+
+      row.innerHTML = `
+        <td data-label="Tanggal">${escapeHtml(formatDateShort(item.tanggal))}</td>
+        <td data-label="Peternak">
+          <span class="laporan-cell-stack">
+            <strong>${escapeHtml(item.peternak)}</strong>
+            <span class="laporan-sub">Desa ${escapeHtml(item.desa)}</span>
+          </span>
+        </td>
+        <td data-label="Wilayah">${escapeHtml(item.kecamatan || unitNameById(item.unit_id))}</td>
+        <td data-label="Jenis Sapi">${escapeHtml(jenisSapiLabel(item.jenis_sapi))}</td>
+        <td data-label="Terinfeksi" class="text-right">${formatNumber(item.jumlah_terinfeksi)}</td>
+        <td data-label="Gejala">${escapeHtml(item.gejala)}</td>
+        <td data-label="Status"><span class="laporan-status ${statusClass}">${escapeHtml(item.status)}</span></td>
+        <td data-label="Aksi" class="laporan-actions-cell"></td>
+      `;
+
+      const actionsCell = row.querySelector(".laporan-actions-cell");
+      if (canVerify && actionsCell) {
+        const accept = document.createElement("button");
+        accept.type = "button";
+        accept.className = "btn-acc";
+        accept.textContent = "ACC";
+        accept.addEventListener("click", () =>
+          handleLaporanVerify(item, "Diverifikasi", [accept, reject])
+        );
+
+        const reject = document.createElement("button");
+        reject.type = "button";
+        reject.className = "btn-tolak";
+        reject.textContent = "Tolak";
+        reject.addEventListener("click", () =>
+          handleLaporanVerify(item, "Ditolak", [accept, reject])
+        );
+
+        actionsCell.append(accept, reject);
+      } else if (actionsCell) {
+        actionsCell.innerHTML = '<span class="laporan-sub">-</span>';
+      }
+
+      tbody.appendChild(row);
+    });
+
+    const note = document.getElementById("laporan-source-note");
+    if (note) {
+      note.textContent =
+        `Sumber data: ${source === "api" ? "API backend" : "mode lokal (simulasi + draf peramban)"}` +
+        ` • ${list.length} laporan ditampilkan.`;
+    }
+  }
+
+  async function refreshLaporanList() {
+    const status = document.getElementById("laporan-status-filter")?.value || "";
+    const tbody = document.getElementById("laporan-body");
+    if (tbody) {
+      tbody.innerHTML =
+        '<tr><td colspan="8" class="text-center">Memuat laporan&hellip;</td></tr>';
+    }
+    setManageMessage("laporan-message", "");
+
+    try {
+      const { data, source } = await loadLaporanList(status);
+      renderLaporanTable(data, source);
+    } catch (error) {
+      console.error("[SDSS] Gagal memuat laporan penyakit:", error);
+      if (tbody) {
+        tbody.innerHTML =
+          '<tr><td colspan="8" class="text-center">Daftar laporan gagal dimuat.</td></tr>';
+      }
+      setManageMessage(
+        "laporan-message",
+        error.status === 401 || error.status === 403
+          ? error.message || "Sesi atau peran Anda ditolak server."
+          : "Daftar laporan belum dapat dimuat. Coba muat ulang.",
+        "error"
+      );
+    }
+  }
+
+  async function handleLaporanVerify(item, status, buttons = []) {
+    buttons.forEach((button) => {
+      button.disabled = true;
+    });
+
+    try {
+      const source = await verifyDiseaseReport(item, status);
+      await refreshLaporanList();
+
+      // Bila tidak ada lagi laporan yang menunggu, tampilkan semua status agar
+      // hasil ACC/Tolak langsung terlihat di tabel.
+      const pendingLeft = document.querySelectorAll("#laporan-body .is-pending").length;
+      if (pendingLeft === 0) {
+        const filter = document.getElementById("laporan-status-filter");
+        if (filter && filter.value) {
+          filter.value = "";
+          await refreshLaporanList();
+        }
+      }
+
+      setManageMessage(
+        "laporan-message",
+        `Laporan ${item.peternak || item.id} ${status.toLowerCase()}${
+          source === "local" ? " (mode lokal)" : ""
+        }.`,
+        "success"
+      );
+      showToast(
+        `Laporan ${item.peternak || item.id} ${status.toLowerCase()}.`,
+        "success"
+      );
+    } catch (error) {
+      console.error("[SDSS] Gagal memverifikasi laporan:", error);
+      setManageMessage(
+        "laporan-message",
+        error.status === 401 || error.status === 403
+          ? error.message || "Sesi atau peran Anda ditolak server."
+          : error.status === 404
+            ? "Endpoint verifikasi laporan belum tersedia di server."
+            : error.message || "Gagal memverifikasi laporan. Coba lagi.",
+        "error"
+      );
+      buttons.forEach((button) => {
+        button.disabled = false;
+      });
+    }
+  }
+
+  async function openLaporanModal() {
+    const capabilities = getCapabilities(state.auth?.role);
+    if (!capabilities.verifyReports) {
+      showToast("Peran Anda tidak memiliki akses verifikasi laporan.", "error");
+      return;
+    }
+
+    const overlay = document.getElementById("laporan-overlay");
+    if (!overlay) return;
+
+    overlay.classList.remove("hidden");
+    await refreshLaporanList();
+  }
+
+  function bindTernakEvents() {
+    document.getElementById("btn-close-ternak")?.addEventListener("click", hideTernakModal);
+    document.getElementById("btn-cancel-ternak")?.addEventListener("click", hideTernakModal);
+    document.getElementById("btn-cancel-lapor")?.addEventListener("click", hideTernakModal);
+    document.getElementById("ternak-form")?.addEventListener("submit", handlePeternakSubmit);
+    document.getElementById("lapor-form")?.addEventListener("submit", handleLaporSubmit);
+    document.querySelectorAll("[data-ternak-tab]").forEach((button) => {
+      button.addEventListener("click", () => switchTernakTab(button.dataset.ternakTab));
+    });
+  }
+
+  function bindVaksinasiEvents() {
+    document.getElementById("btn-close-vaksinasi")?.addEventListener("click", hideVaksinasiModal);
+    document.getElementById("btn-cancel-vaksinasi")?.addEventListener("click", hideVaksinasiModal);
+    document.getElementById("vaksinasi-form")?.addEventListener("submit", handleVaksinasiSubmit);
+  }
+
+  function bindLaporanEvents() {
+    document.getElementById("btn-close-laporan")?.addEventListener("click", hideLaporanModal);
+    document.getElementById("btn-close-laporan-bottom")?.addEventListener("click", hideLaporanModal);
+    document.getElementById("btn-refresh-laporan")?.addEventListener("click", refreshLaporanList);
+    document.getElementById("laporan-status-filter")?.addEventListener("change", refreshLaporanList);
+  }
+
+  // ========================================================
   // 11C. MANAJEMEN PENGGUNA & BOBOT KRITERIA (ADMIN)
   // ========================================================
   const USER_STORAGE_KEY = "sdss.users.v1";
@@ -2101,7 +3605,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const data = await fetchJSON(url);
       return { data, source: "api" };
     } catch (error) {
-      if (error.status === 401 || error.status === 403) throw error;
+      if (!isFallbackError(error)) throw error;
       console.debug(`[SDSS] ${url} belum tersedia, memakai data lokal.`);
       return { data: readLocalList(fallbackKey, fallbackValue), source: "local" };
     }
@@ -2623,6 +4127,26 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
+    if (actionId === "input-ternak") {
+      openTernakModal("profil");
+      return;
+    }
+
+    if (actionId === "lapor-penyakit") {
+      openTernakModal("laporan");
+      return;
+    }
+
+    if (actionId === "input-vaksinasi") {
+      openVaksinasiModal();
+      return;
+    }
+
+    if (actionId === "verifikasi-laporan") {
+      openLaporanModal();
+      return;
+    }
+
     if (actionId === "ranking") {
       if (!capabilities.viewRanking) {
         showToast("Peran Anda tidak memiliki akses daftar prioritas.", "error");
@@ -2656,38 +4180,42 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  async function handleLogin(role) {
-    const buttons = document.querySelectorAll(".login-role-btn");
-    buttons.forEach((button) => {
-      button.disabled = true;
+  async function handleLogin(username, password) {
+    const form = document.getElementById("login-form");
+    const button = document.getElementById("btn-login");
+    const fields = form ? Array.from(form.querySelectorAll("input, button")) : [];
+
+    form?.classList.add("is-loading");
+    fields.forEach((field) => {
+      field.disabled = true;
     });
-    setLoginStatus(`Menghubungkan sebagai ${ROLE_META[role]?.label || role}\u2026`);
+    setLoginStatus("Memeriksa akun\u2026");
 
     try {
-      const user = await AuthService.login(role);
-      if (!user) throw new Error("Peran tidak dikenali.");
-
+      const user = await AuthService.login(username, password);
       persistAuth(user);
       applyAuthSession(user);
       hideLoginModal();
       loadData(state.periode);
       showToast(
-        `Masuk sebagai ${ROLE_META[user.role]?.label || user.role}${
-          user.demo ? " (mode demo)" : ""
-        }.`,
+        `Masuk sebagai ${user.nama || ROLE_META[user.role]?.label || user.role}.`,
         "success"
       );
     } catch (error) {
       console.error("[SDSS] Login gagal:", error);
       if (error.status === 401 || error.status === 403) {
-        setLoginStatus("Peran ini ditolak oleh server. Hubungi admin.", true);
+        setLoginStatus(error.message || "Username atau password salah.", true);
+      } else if (error.status === 404) {
+        setLoginStatus("Endpoint login belum tersedia di server.", true);
       } else {
-        setLoginStatus("Gagal memulai sesi. Coba lagi.", true);
+        setLoginStatus(error.message || "Gagal masuk. Periksa koneksi server.", true);
       }
     } finally {
-      buttons.forEach((button) => {
-        button.disabled = false;
+      form?.classList.remove("is-loading");
+      fields.forEach((field) => {
+        field.disabled = false;
       });
+      button?.focus();
     }
   }
 
@@ -2725,7 +4253,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
       }
 
-      // 404/network error tanpa sesi tersimpan: minta pilih peran demo.
+      // 404/network error tanpa sesi tersimpan: minta login ulang.
       if (!storedUser) {
         showLoginModal();
       }
@@ -2810,6 +4338,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       state.periode =
         prepared.metadata?.periode || (source === "v1" ? periode : null) || null;
 
+      if (
+        !state.peternakTotalsByJenis ||
+        state.peternakTotalsScope !== (getAuthScopeUnitId() || "__all__")
+      ) {
+        try {
+          await loadPeternakList();
+        } catch (error) {
+          console.warn("[SDSS] Daftar peternak gagal dimuat:", error.message);
+        }
+        if (token !== state.loadToken) return;
+      }
+
       renderMap(features, prepared.metadata);
       populateDropdown(features);
       renderRankingTable(features);
@@ -2874,11 +4414,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadData(periode);
   });
 
-  renderLoginRoles();
+  document.getElementById("jenis-sapi-select")?.addEventListener("change", (event) => {
+    const jenisSapi = event.target.value;
+    if (jenisSapi === state.jenisSapi) return;
+    state.jenisSapi = jenisSapi;
+    updateJenisSapiUi();
+    loadData(state.periode);
+  });
+
+  bindLoginForm();
   bindAuthEvents();
   bindCaseEvents();
+  bindTernakEvents();
+  bindVaksinasiEvents();
+  bindLaporanEvents();
   bindManageEvents();
   bindModelEvents();
+  updateJenisSapiUi();
 
   const storedUser = readStoredAuth();
   if (storedUser) {
