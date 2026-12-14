@@ -353,16 +353,67 @@
 
       <h2 class="login-title" id="login-title">Masuk ke SDSS Risiko PMK</h2>
       <p class="login-desc" id="login-desc">
-        Pilih peran Anda untuk mengakses dashboard. Prototipe Tahap 1 memakai akun demo;
-        sesi disimpan di peramban dan siap dihubungkan ke autentikasi terpusat.
+        Gunakan akun yang terdaftar untuk mengakses dashboard sesuai peran Anda.
+        Hubungi admin program bila belum memiliki akun.
       </p>
 
-      <div class="login-role-grid" id="login-role-grid"></div>
+      <form class="login-form" id="login-form" novalidate>
+        <div class="login-field">
+          <label for="login-username" class="field-label">Username</label>
+          <input
+            type="text"
+            id="login-username"
+            class="form-input"
+            name="username"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="mis. admin_sdss"
+            required
+          >
+        </div>
 
-      <div class="login-status" id="login-status" role="status" aria-live="polite"></div>
+        <div class="login-field">
+          <label for="login-password" class="field-label">Password</label>
+          <div class="login-password-wrap">
+            <input
+              type="password"
+              id="login-password"
+              class="form-input"
+              name="password"
+              autocomplete="current-password"
+              placeholder="Masukkan password"
+              required
+            >
+            <button
+              type="button"
+              class="login-password-toggle"
+              id="btn-toggle-password"
+              aria-label="Tampilkan password"
+              aria-pressed="false"
+            >Lihat</button>
+          </div>
+        </div>
+
+        <button type="submit" class="login-submit" id="btn-login">Masuk</button>
+        <div class="login-status" id="login-status" role="status" aria-live="polite"></div>
+      </form>
+
+      <details class="login-demo">
+        <summary>Akun demo untuk pengujian</summary>
+        <ul>
+          <li><code>admin_sdss</code> / <code>sdss123</code> — Admin Program</li>
+          <li><code>kadis_pmk</code> / <code>sdss123</code> — Kepala Dinas</li>
+          <li><code>analis_ai</code> / <code>sdss123</code> — Analis Data</li>
+          <li><code>petugas_selo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
+          <li><code>petugas_ampel</code> / <code>sdss123</code> — Petugas Puskeswan</li>
+          <li><code>petugas_cepogo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
+          <li><code>peternak_contoh</code> / <code>sdss123</code> — Peternak</li>
+        </ul>
+      </details>
 
       <p class="login-footnote">
-        Peternak mendapat akses baca-saja pada ringkasan zona wilayah sendiri.
+        Akses peternak dibatasi pada ringkasan zona wilayah sendiri.
         Data prototipe bersumber dari snapshot 22 kecamatan Kabupaten Boyolali.
       </p>
     </div>

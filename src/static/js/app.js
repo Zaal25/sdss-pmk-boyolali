@@ -115,45 +115,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   };
 
-  // Unit demo mengikuti kecamatan yang tersedia pada snapshot 22 kecamatan.
-  const DEMO_USERS = {
-    kepala_dinas: {
-      username: "kepala_dinas",
-      nama: "Kepala Dinas",
-      unit_id: null,
-      unit_nama: "Kabupaten Boyolali",
-      demo: true
-    },
-    admin: {
-      username: "admin_program",
-      nama: "Admin Program",
-      unit_id: null,
-      unit_nama: "Kabupaten Boyolali",
-      demo: true
-    },
-    petugas_puskeswan: {
-      username: "petugas_cepogo",
-      nama: "Petugas Cepogo",
-      unit_id: "33.09.03",
-      unit_nama: "Cepogo",
-      demo: true
-    },
-    analis_data: {
-      username: "analis_data",
-      nama: "Analis Data",
-      unit_id: null,
-      unit_nama: "Kabupaten Boyolali",
-      demo: true
-    },
-    peternak: {
-      username: "peternak_cepogo",
-      nama: "Peternak Cepogo",
-      unit_id: "33.09.03",
-      unit_nama: "Cepogo",
-      demo: true
-    }
-  };
-
   // Data demo untuk UI manajemen. Dipakai hanya jika endpoint backend belum ada.
   const DEMO_PENGGUNA = [
     { id: 1, username: "kepala_dinas", nama: "Kepala Dinas", role: "kepala_dinas", unit_id: "", status: "aktif" },
@@ -1457,84 +1418,65 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (!role) return null;
 
-    const demo = DEMO_USERS[role] || {};
-    const capabilities = getCapabilities(role);
-    const hasBackendRole = Boolean(rawRole);
-    let unitId =
+    const unitId =
       candidate.unit_id ??
       candidate.unitId ??
       candidate.wilayah_id ??
       candidate.kecamatan_id ??
-      demo.unit_id ??
       null;
-    let unitName =
+    const unitName =
       candidate.unit_nama ??
       candidate.unitNama ??
       candidate.wilayah_nama ??
       candidate.kecamatan ??
-      demo.unit_nama ??
       null;
-
-    if (!capabilities.viewAll && !unitId) {
-      unitId = demo.unit_id ?? null;
-      unitName = unitName || demo.unit_nama || null;
-    }
 
     return {
       role,
-      username: candidate.username ?? demo.username ?? null,
+      username: candidate.username ?? null,
       nama:
         candidate.nama ??
         candidate.name ??
         candidate.nama_lengkap ??
-        demo.nama ??
         ROLE_META[role].label,
       unit_id: unitId,
       unit_nama: unitName,
       permissions: Array.isArray(candidate.permissions) ? candidate.permissions : [],
-      demo: Boolean(demoMode || root.demo || candidate.demo || !hasBackendRole)
+      demo: Boolean(demoMode || root.demo || candidate.demo)
     };
   }
 
   const AuthService = {
-    async login(role) {
-      try {
-        const demo = DEMO_USERS[role] || {};
-        const body = { role, username: demo.username || role };
-        // Backend memakai 33.09.01 sebagai default; kirim unit demo agar
-        // scope frontend dan session backend konsisten di Cepogo (33.09.03).
-        if (demo.unit_id) body.unit_id = demo.unit_id;
+    async login(username, password) {
+      const response = await fetch(API.login, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ username, password })
+      });
 
-        const response = await fetch(API.login, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(body)
-        });
+      const payload = await response.json().catch(() => ({}));
 
-        if (!response.ok) {
-          const error = new Error(`HTTP ${response.status} untuk ${API.login}`);
-          error.status = response.status;
-          throw error;
-        }
-
-        const payload = await response.json().catch(() => ({}));
-        return (
-          normalizeAuthUser(payload, role, false) || {
-            ...DEMO_USERS[role],
-            role,
-            demo: true
-          }
+      if (!response.ok) {
+        const error = new Error(
+          payload?.error ||
+            payload?.message ||
+            `Login gagal (HTTP ${response.status}).`
         );
-      } catch (error) {
-        // Jangan diam-diam melewati penolakan autentikasi dari backend.
-        if (error.status === 401 || error.status === 403) throw error;
-        console.warn("[SDSS] Login API belum tersedia, memakai sesi demo:", error.message);
-        return { ...DEMO_USERS[role], role, demo: true };
+        error.status = response.status;
+        throw error;
       }
+
+      const user = normalizeAuthUser(payload, payload?.user?.role, false);
+      if (!user) {
+        const error = new Error("Response login tidak memuat peran pengguna.");
+        error.status = 500;
+        throw error;
+      }
+      return user;
     },
 
     async me(storedUser = null) {
@@ -1634,25 +1576,32 @@ document.addEventListener("DOMContentLoaded", async () => {
     element.classList.toggle("is-error", Boolean(isError));
   }
 
-  function renderLoginRoles() {
-    const grid = document.getElementById("login-role-grid");
-    if (!grid) return;
+  function bindLoginForm() {
+    const form = document.getElementById("login-form");
+    if (!form) return;
 
-    grid.innerHTML = "";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const username = document.getElementById("login-username")?.value.trim() || "";
+      const password = document.getElementById("login-password")?.value || "";
 
-    Object.entries(ROLE_META).forEach(([role, meta]) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "login-role-btn";
-      button.dataset.role = role;
-      button.innerHTML = `
-        <span class="login-role-avatar">${meta.short}</span>
-        <span class="login-role-name">${meta.label}</span>
-        <span class="login-role-desc">${meta.desc}</span>
-        <span class="login-role-perm">${meta.permission}</span>
-      `;
-      button.addEventListener("click", () => handleLogin(role));
-      grid.appendChild(button);
+      if (!username || !password) {
+        setLoginStatus("Username dan password wajib diisi.", true);
+        return;
+      }
+
+      handleLogin(username, password);
+    });
+
+    document.getElementById("btn-toggle-password")?.addEventListener("click", (event) => {
+      const input = document.getElementById("login-password");
+      const button = event.currentTarget;
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "Sembunyi" : "Lihat";
+      button.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
+      button.setAttribute("aria-pressed", String(show));
     });
   }
 
@@ -1662,7 +1611,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     overlay.classList.remove("hidden");
     setLoginStatus("");
     window.setTimeout(() => {
-      overlay.querySelector(".login-role-btn")?.focus();
+      document.getElementById("login-username")?.focus();
     }, 30);
   }
 
@@ -2656,38 +2605,42 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  async function handleLogin(role) {
-    const buttons = document.querySelectorAll(".login-role-btn");
-    buttons.forEach((button) => {
-      button.disabled = true;
+  async function handleLogin(username, password) {
+    const form = document.getElementById("login-form");
+    const button = document.getElementById("btn-login");
+    const fields = form ? Array.from(form.querySelectorAll("input, button")) : [];
+
+    form?.classList.add("is-loading");
+    fields.forEach((field) => {
+      field.disabled = true;
     });
-    setLoginStatus(`Menghubungkan sebagai ${ROLE_META[role]?.label || role}\u2026`);
+    setLoginStatus("Memeriksa akun\u2026");
 
     try {
-      const user = await AuthService.login(role);
-      if (!user) throw new Error("Peran tidak dikenali.");
-
+      const user = await AuthService.login(username, password);
       persistAuth(user);
       applyAuthSession(user);
       hideLoginModal();
       loadData(state.periode);
       showToast(
-        `Masuk sebagai ${ROLE_META[user.role]?.label || user.role}${
-          user.demo ? " (mode demo)" : ""
-        }.`,
+        `Masuk sebagai ${user.nama || ROLE_META[user.role]?.label || user.role}.`,
         "success"
       );
     } catch (error) {
       console.error("[SDSS] Login gagal:", error);
       if (error.status === 401 || error.status === 403) {
-        setLoginStatus("Peran ini ditolak oleh server. Hubungi admin.", true);
+        setLoginStatus(error.message || "Username atau password salah.", true);
+      } else if (error.status === 404) {
+        setLoginStatus("Endpoint login belum tersedia di server.", true);
       } else {
-        setLoginStatus("Gagal memulai sesi. Coba lagi.", true);
+        setLoginStatus(error.message || "Gagal masuk. Periksa koneksi server.", true);
       }
     } finally {
-      buttons.forEach((button) => {
-        button.disabled = false;
+      form?.classList.remove("is-loading");
+      fields.forEach((field) => {
+        field.disabled = false;
       });
+      button?.focus();
     }
   }
 
@@ -2725,7 +2678,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
       }
 
-      // 404/network error tanpa sesi tersimpan: minta pilih peran demo.
+      // 404/network error tanpa sesi tersimpan: minta login ulang.
       if (!storedUser) {
         showLoginModal();
       }
@@ -2874,7 +2827,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadData(periode);
   });
 
-  renderLoginRoles();
+  bindLoginForm();
   bindAuthEvents();
   bindCaseEvents();
   bindManageEvents();
