@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from flask import Flask, Response, jsonify, render_template, request, session
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 
 # Pastikan folder src dikenali oleh resolver Python
@@ -198,7 +198,26 @@ def cari_baris_dataset(unit_id: str, periode: str):
 
 @app.route("/")
 def index():
+    # Dashboard hanya untuk sesi login yang valid.
+    if not user_aktif().get("username"):
+        next_url = request.path
+        if request.query_string:
+            next_url += "?" + request.query_string.decode("utf-8", "replace")
+        return redirect(url_for("login_page", next=next_url))
     return render_template("index.html")
+
+
+@app.route("/login", methods=["GET"])
+def login_page():
+    """Halaman login mandiri; pengguna yang sudah login langsung ke dashboard."""
+    if user_aktif().get("username"):
+        return redirect(url_for("index"))
+
+    next_url = str(request.args.get("next") or "/")
+    # Tolak open redirect: harus relatif dan bukan "//host".
+    if not next_url.startswith("/") or next_url.startswith("//"):
+        next_url = "/"
+    return render_template("login.html", next_url=next_url)
 
 
 @app.route("/api/geojson")

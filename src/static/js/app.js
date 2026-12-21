@@ -1014,25 +1014,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     const total = features.length;
     const periodLabel = formatPeriodeLabel(state.periode);
     const metaElement = document.getElementById("map-meta-text");
-    const regionElement = document.getElementById("header-region-tag");
     const scopeName =
       state.auth?.unit_nama ||
       (scoped ? getUnitName(features[0]?.properties) : null) ||
       "Wilayah Tugas";
-    const scopeLabel = state.auth?.role === "peternak" ? "Wilayah Anda" : "Wilayah Tugas";
+    const periodeText = periodLabel
+      ? `Periode ${periodLabel}`
+      : "Periode belum dipilih";
 
     if (metaElement) {
       metaElement.textContent = scoped
-        ? `${scopeLabel}: Kecamatan ${scopeName} \u2022 ${total} Unit` +
-          (periodLabel ? ` \u2022 Periode ${periodLabel}` : "")
-        : `Sistem Proyeksi Spasial WGS84 \u2022 Wilayah Administrasi ${total} Kecamatan` +
-          (periodLabel ? ` \u2022 Periode ${periodLabel}` : "");
-    }
-
-    if (regionElement) {
-      regionElement.textContent = scoped
-        ? `${scopeLabel}: Kec. ${scopeName}`
-        : `Wilayah Studi: ${total} Kecamatan`;
+        ? `${periodeText} \u2022 Kec. ${scopeName}`
+        : periodeText;
     }
   }
 
@@ -1161,7 +1154,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       state.peternakTotalSource === "api" ? "Terdaftar aktif" : "Data simulasi";
 
     updateJenisSapiUi();
-    updateDataSourceLabel(summary);
+
   }
 
   function updateJenisSapiUi() {
@@ -1233,22 +1226,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (vaccineLabel) vaccineLabel.textContent = active.vaksin;
   }
 
-  function updateDataSourceLabel(summary) {
-    const element = document.getElementById("header-db-status");
-    if (!element) return;
-
-    if (state.dataSource === "v1") {
-      element.textContent = "Basis Data Terpadu: PostgreSQL/PostGIS";
-      return;
-    }
-
-    if (summary?.data_source) {
-      element.textContent = `Basis Data Terpadu: ${summary.data_source}`;
-      return;
-    }
-
-    element.textContent = "Basis Data Terpadu: Data Spasial Boyolali";
-  }
 
   // ========================================================
   // 8B. FILTER PERIODE
@@ -1790,7 +1767,99 @@ document.addEventListener("DOMContentLoaded", async () => {
     switchTab("tab-ranking");
   });
 
+  const PRINT_REKOMENDASI = {
+    "Sangat Tinggi": "Karantina lokal & vaksinasi darurat ring 1",
+    "Tinggi": "Vaksinasi darurat & pembatasan lalu lintas",
+    "Sedang": "Buffer zone & surveilans aktif",
+    "Rendah": "Pengetatan biosekuriti mandiri"
+  };
+
+  function buildPrintReport() {
+    const root = document.getElementById("print-report");
+    if (!root) return;
+
+    const features = [...(state.features || [])].sort((a, b) => {
+      const delta =
+        (ZONE_SEVERITY[b.properties?._zone] ?? 0) -
+        (ZONE_SEVERITY[a.properties?._zone] ?? 0);
+      return delta !== 0 ? delta : getScore(b.properties) - getScore(a.properties);
+    });
+
+    const periode = formatPeriodeLabel(state.periode) || state.periode || "-";
+    const jenis =
+      state.jenisSapi === "perah"
+        ? "Sapi Perah"
+        : state.jenisSapi === "potong"
+        ? "Sapi Potong"
+        : "Semua Jenis Sapi";
+    const kpiValue = (id) => document.getElementById(id)?.textContent?.trim() || "-";
+    const kpi = [
+      ["Populasi Sapi", kpiValue("kpi-populasi")],
+      ["Kasus Terlapor", kpiValue("kpi-kasus")],
+      ["Rata-rata Vaksinasi", kpiValue("kpi-vaksin")],
+      ["Peternak Terdaftar", kpiValue("kpi-peternak")]
+    ];
+
+    const rows = features
+      .map((feature, index) => {
+        const p = feature.properties || {};
+        const zone = p._zone || "Rendah";
+        const rekomendasi = PRINT_REKOMENDASI[zone] || PRINT_REKOMENDASI.Rendah;
+        const kasus = Number(p.kasus_pmk ?? p.jumlah_terinfeksi ?? 0) || 0;
+        const vaksin = Number(p.cakupan_vaksin_pct ?? 0) || 0;
+        return `<tr>
+          <td>${index + 1}</td>
+          <td>${escapeHtml(getUnitName(p))}</td>
+          <td>${escapeHtml(zone)}</td>
+          <td>${getScore(p).toFixed(2)}</td>
+          <td>${formatNumber(kasus)}</td>
+          <td>${formatPercent(vaksin)}</td>
+          <td>${escapeHtml(rekomendasi)}</td>
+        </tr>`;
+      })
+      .join("");
+
+    const tanggal = new Date().toLocaleDateString("id-ID", {
+      day: "2-digit", month: "long", year: "numeric"
+    });
+
+    root.innerHTML = `
+      <div class="print-head">
+        <div class="print-eyebrow">Pemerintah Kabupaten Boyolali &bull; Dinas Peternakan dan Perikanan</div>
+        <div class="print-title">Lembar Rekomendasi Zonasi Risiko PMK</div>
+        <div class="print-subtitle">Periode ${escapeHtml(periode)} &bull; Jenis Sapi: ${escapeHtml(jenis)} &bull; ${features.length} Kecamatan</div>
+      </div>
+      <div class="print-kpi">
+        ${kpi
+          .map(
+            ([label, value]) => `<div class="print-kpi-cell">
+              <div class="print-kpi-label">${escapeHtml(label)}</div>
+              <div class="print-kpi-value">${escapeHtml(value)}</div>
+            </div>`
+          )
+          .join("")}
+      </div>
+      <div class="print-section-title">Rekomendasi per Kecamatan</div>
+      <table class="print-table">
+        <thead><tr>
+          <th>No</th><th>Kecamatan</th><th>Kelas Zona</th><th>Skor</th>
+          <th>Kasus</th><th>Vaksinasi</th><th>Tindak Lanjut</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="print-note">
+        Kelas zona bersumber dari tabel zonasi resmi (backend). Status vaksinasi hanya informasi tampilan
+        dan tidak mengubah perhitungan risiko. Kasus dan populasi pada data simulasi.
+      </p>
+      <div class="print-foot">
+        <span>Dicetak: ${escapeHtml(tanggal)}</span>
+        <span>SDSS Risiko PMK &bull; Boyolali</span>
+      </div>
+    `;
+  }
+
   document.getElementById("btn-print-report").addEventListener("click", () => {
+    buildPrintReport();
     window.print();
   });
 
@@ -2022,55 +2091,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     }, 4200);
   }
 
-  function setLoginStatus(message, isError = false) {
-    const element = document.getElementById("login-status");
-    if (!element) return;
-    element.textContent = message;
-    element.classList.toggle("is-error", Boolean(isError));
-  }
-
-  function bindLoginForm() {
-    const form = document.getElementById("login-form");
-    if (!form) return;
-
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      const username = document.getElementById("login-username")?.value.trim() || "";
-      const password = document.getElementById("login-password")?.value || "";
-
-      if (!username || !password) {
-        setLoginStatus("Username dan password wajib diisi.", true);
-        return;
-      }
-
-      handleLogin(username, password);
-    });
-
-    document.getElementById("btn-toggle-password")?.addEventListener("click", (event) => {
-      const input = document.getElementById("login-password");
-      const button = event.currentTarget;
-      if (!input) return;
-      const show = input.type === "password";
-      input.type = show ? "text" : "password";
-      button.textContent = show ? "Sembunyi" : "Lihat";
-      button.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password");
-      button.setAttribute("aria-pressed", String(show));
-    });
-  }
-
-  function showLoginModal() {
-    const overlay = document.getElementById("login-overlay");
-    if (!overlay) return;
-    overlay.classList.remove("hidden");
-    setLoginStatus("");
-    window.setTimeout(() => {
-      document.getElementById("login-username")?.focus();
-    }, 30);
-  }
-
-  function hideLoginModal() {
-    document.getElementById("login-overlay")?.classList.add("hidden");
-    setLoginStatus("");
+  function redirectToLogin() {
+    const next = window.location.pathname + window.location.search;
+    window.location.assign("/login?next=" + encodeURIComponent(next || "/"));
   }
 
   function updateSessionCard() {
@@ -4180,53 +4203,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   }
 
-  async function handleLogin(username, password) {
-    const form = document.getElementById("login-form");
-    const button = document.getElementById("btn-login");
-    const fields = form ? Array.from(form.querySelectorAll("input, button")) : [];
-
-    form?.classList.add("is-loading");
-    fields.forEach((field) => {
-      field.disabled = true;
-    });
-    setLoginStatus("Memeriksa akun\u2026");
-
-    try {
-      const user = await AuthService.login(username, password);
-      persistAuth(user);
-      applyAuthSession(user);
-      hideLoginModal();
-      loadData(state.periode);
-      showToast(
-        `Masuk sebagai ${user.nama || ROLE_META[user.role]?.label || user.role}.`,
-        "success"
-      );
-    } catch (error) {
-      console.error("[SDSS] Login gagal:", error);
-      if (error.status === 401 || error.status === 403) {
-        setLoginStatus(error.message || "Username atau password salah.", true);
-      } else if (error.status === 404) {
-        setLoginStatus("Endpoint login belum tersedia di server.", true);
-      } else {
-        setLoginStatus(error.message || "Gagal masuk. Periksa koneksi server.", true);
-      }
-    } finally {
-      form?.classList.remove("is-loading");
-      fields.forEach((field) => {
-        field.disabled = false;
-      });
-      button?.focus();
-    }
-  }
-
   async function handleLogout() {
     await AuthService.logout();
     clearStoredAuth();
     state.auth = null;
-    updateAuthUi();
-    showLoginModal();
-    loadData(state.periode);
-    showToast("Sesi berakhir. Silakan masuk kembali.", "info");
+    redirectToLogin();
   }
 
   async function verifySession(storedUser) {
@@ -4239,7 +4220,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       persistAuth(user);
       applyAuthSession(user);
-      hideLoginModal();
 
       if (changed) loadData(state.periode);
     } catch (error) {
@@ -4247,21 +4227,57 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (error.status === 401 || error.status === 403) {
         clearStoredAuth();
         state.auth = null;
-        updateAuthUi();
-        showLoginModal();
-        loadData(state.periode);
+        redirectToLogin();
         return;
       }
 
-      // 404/network error tanpa sesi tersimpan: minta login ulang.
+      // 404/network error tanpa sesi tersimpan: tidak ada kredensial sah.
       if (!storedUser) {
-        showLoginModal();
+        redirectToLogin();
       }
     }
   }
 
   function bindAuthEvents() {
     document.getElementById("btn-logout")?.addEventListener("click", handleLogout);
+  }
+
+  const SIDEBAR_STORAGE_KEY = "sdss.sidebar.collapsed.v1";
+
+  function applySidebarCollapsed(collapsed) {
+    const layout = document.querySelector(".app-layout");
+    const collapse = document.getElementById("btn-sidebar-collapse");
+    const expand = document.getElementById("btn-sidebar-expand");
+    layout?.classList.toggle("sidebar-collapsed", Boolean(collapsed));
+    collapse?.setAttribute("aria-expanded", String(!collapsed));
+    expand?.classList.toggle("hidden", !collapsed);
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
+    } catch (error) {
+      console.warn("[SDSS] Gagal menyimpan preferensi sidebar:", error.message);
+    }
+    window.setTimeout(() => {
+      try { map?.invalidateSize?.(); } catch (error) { console.warn(error); }
+    }, 280);
+  }
+
+  function bindSidebarEvents() {
+    let collapsed = false;
+    try {
+      collapsed = localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    } catch (error) {
+      console.warn("[SDSS] Gagal membaca preferensi sidebar:", error.message);
+    }
+    applySidebarCollapsed(collapsed);
+
+    document.getElementById("btn-sidebar-collapse")?.addEventListener("click", () => {
+      applySidebarCollapsed(true);
+      document.getElementById("btn-sidebar-expand")?.focus();
+    });
+    document.getElementById("btn-sidebar-expand")?.addEventListener("click", () => {
+      applySidebarCollapsed(false);
+      document.getElementById("btn-sidebar-collapse")?.focus();
+    });
   }
 
   function bindLegendEvents() {
@@ -4458,9 +4474,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadData(state.periode);
   });
 
-  bindLoginForm();
   bindAuthEvents();
   bindLegendEvents();
+  bindSidebarEvents();
   bindCaseEvents();
   bindTernakEvents();
   bindVaksinasiEvents();

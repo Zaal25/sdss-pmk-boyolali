@@ -149,37 +149,6 @@ body {
   gap: 12px;
 }
 
-.header-status-badge {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: #f1f5f9;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  background-color: #22c55e;
-  border-radius: 50%;
-  box-shadow: 0 0 8px #22c55e;
-}
-
-.header-tag {
-  background: rgba(212, 175, 55, 0.18);
-  border: 1px solid rgba(212, 175, 55, 0.4);
-  color: #fef08a;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
 .btn-print {
   display: inline-flex;
   align-items: center;
@@ -217,15 +186,70 @@ body {
    3. GOV SIDEBAR STYLING
    ======================================================== */
 .gov-sidebar {
+  position: relative;
   width: 440px;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  overflow-x: hidden;
   box-shadow: 2px 0 10px rgba(0, 0, 0, 0.04);
   z-index: 1000;
   flex-shrink: 0;
+  transition: width 0.25s ease, opacity 0.2s ease;
+}
+
+.sidebar-collapse {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--gov-navy);
+  cursor: pointer;
+}
+
+.sidebar-collapse:hover,
+.sidebar-collapse:focus-visible {
+  background: #eef2f7;
+}
+
+.app-layout.sidebar-collapsed .gov-sidebar {
+  width: 0 !important;
+  opacity: 0;
+  border-right: 0;
+  pointer-events: none;
+}
+
+.sidebar-expand {
+  position: absolute;
+  top: 52px;
+  left: 12px;
+  z-index: 999;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--gov-navy);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+.sidebar-expand:hover,
+.sidebar-expand:focus-visible {
+  background: #eef2f7;
 }
 
 /* Authenticated Session Card */
@@ -1269,6 +1293,25 @@ path.zone-sangat-tinggi {
   backdrop-filter: blur(5px);
 }
 
+.login-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  background: radial-gradient(circle at 20% 15%, #173e5c 0%, #0b1f33 55%, #061522 100%);
+}
+
+.login-page-shell {
+  width: min(560px, 100%);
+  display: flex;
+  justify-content: center;
+}
+
+.login-page .login-card {
+  max-height: none;
+}
+
 .login-card {
   width: min(560px, 100%);
   max-height: 92vh;
@@ -2257,10 +2300,6 @@ path.zone-sangat-tinggi {
     width: 380px;
   }
 
-  .header-status-badge {
-    display: none;
-  }
-
   .manage-add-form {
     grid-template-columns: 1fr 1fr;
   }
@@ -2323,6 +2362,14 @@ path.zone-sangat-tinggi {
     box-shadow: none;
   }
 
+  .app-layout.sidebar-collapsed .gov-sidebar {
+    width: 100% !important;
+    height: 0;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+  }
+
   .tab-content {
     flex: 0 0 auto;
   }
@@ -2350,10 +2397,6 @@ path.zone-sangat-tinggi {
   .gov-title {
     font-size: 0.84rem;
     line-height: 1.2;
-  }
-
-  .header-tag {
-    display: none;
   }
 
   .btn-print {
@@ -2632,28 +2675,136 @@ path.zone-sangat-tinggi {
 /* ========================================================
    5. PRINT STYLES FOR OFFICIAL REPORT
    ======================================================== */
+.print-report {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+
 @media print {
-  .gov-header-right,
-  .search-section,
-  .period-section,
-  .sidebar-tabs,
-  .gov-map-container,
+  .gov-header,
+  .app-layout,
+  .toast-stack,
+  .case-overlay,
+  .ternak-overlay,
+  .vaksinasi-overlay,
+  .laporan-overlay,
+  .manage-overlay,
+  .model-overlay,
+  .sidebar-collapse,
+  .sidebar-expand,
   .btn-print {
     display: none !important;
   }
 
-  body, .app-layout {
+  html, body {
     height: auto !important;
     overflow: visible !important;
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 
-  .gov-sidebar {
-    width: 100% !important;
-    box-shadow: none !important;
-    border: none !important;
-  }
-
-  .detail-card {
+  .print-report {
     display: block !important;
+    font-family: Arial, sans-serif;
+    font-size: 9.5pt;
+    color: #000;
+  }
+
+  .print-head {
+    border-bottom: 2px solid #1b4332;
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+
+  .print-eyebrow {
+    font-size: 8pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #1b4332;
+  }
+
+  .print-title {
+    font-size: 15pt;
+    font-weight: 700;
+    margin: 2px 0;
+  }
+
+  .print-subtitle {
+    font-size: 9pt;
+    color: #333;
+  }
+
+  .print-kpi {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin: 10px 0 12px;
+  }
+
+  .print-kpi-cell {
+    border: 1px solid #999;
+    padding: 6px 8px;
+    page-break-inside: avoid;
+  }
+
+  .print-kpi-label {
+    font-size: 8pt;
+    color: #444;
+    text-transform: uppercase;
+  }
+
+  .print-kpi-value {
+    font-size: 14pt;
+    font-weight: 700;
+  }
+
+  .print-section-title {
+    font-size: 10.5pt;
+    font-weight: 700;
+    margin: 10px 0 5px;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #888;
+    padding: 4px 5px;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .print-table th {
+    background: #e8edf2;
+    font-size: 8pt;
+    text-transform: uppercase;
+  }
+
+  .print-table tr {
+    page-break-inside: avoid;
+  }
+
+  .print-note {
+    margin-top: 10px;
+    font-size: 8pt;
+    color: #444;
+  }
+
+  .print-foot {
+    margin-top: 12px;
+    border-top: 1px solid #999;
+    padding-top: 5px;
+    font-size: 7.5pt;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    justify-content: space-between;
   }
 }

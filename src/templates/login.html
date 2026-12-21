@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Masuk - SDSS Risiko PMK - Disnakkan Boyolali</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="login-page">
+  <main class="login-page-shell">
+    <div class="login-card" role="main">
+      <div class="login-brand">
+        <div class="login-emblem" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M24 4L6 12V22C6 33.1 13.7 43.3 24 46C34.3 43.3 42 33.1 42 22V12L24 4Z" fill="#1b4332" stroke="#d4af37" stroke-width="2"/>
+            <path d="M24 10L12 16V22C12 30.5 17.1 38.3 24 40.5C30.9 38.3 36 22V16L24 10Z" fill="#2d6a4f"/>
+            <circle cx="24" cy="24" r="7" fill="#d4af37"/>
+            <path d="M24 19V29M19 24H29" stroke="#1b4332" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="login-brand-text">
+          <span class="login-eyebrow">PEMERINTAH KABUPATEN BOYOLALI</span>
+          <span class="login-eyebrow-sub">Dinas Peternakan dan Perikanan</span>
+        </div>
+      </div>
+
+      <h1 class="login-title" id="login-title">Masuk ke SDSS Risiko PMK</h1>
+      <p class="login-desc" id="login-desc">
+        Gunakan akun yang terdaftar untuk mengakses dashboard sesuai peran Anda.
+        Hubungi admin program bila belum memiliki akun.
+      </p>
+
+      <form class="login-form" id="login-form" novalidate data-next="{{ next_url }}">
+        <div class="login-field">
+          <label for="login-username" class="field-label">Username</label>
+          <input type="text" id="login-username" class="form-input" name="username"
+                 autocomplete="username" autocapitalize="none" spellcheck="false"
+                 placeholder="mis. admin_sdss" required>
+        </div>
+        <div class="login-field">
+          <label for="login-password" class="field-label">Password</label>
+          <div class="login-password-wrap">
+            <input type="password" id="login-password" class="form-input" name="password"
+                   autocomplete="current-password" placeholder="Masukkan password" required>
+            <button type="button" class="login-password-toggle" id="btn-toggle-password"
+                    aria-label="Tampilkan password" aria-pressed="false">Lihat</button>
+          </div>
+        </div>
+        <button type="submit" class="login-submit" id="btn-login">Masuk</button>
+        <div class="login-status" id="login-status" role="status" aria-live="polite"></div>
+      </form>
+
+      <p class="login-footnote">
+        Akses peternak dibatasi pada ringkasan zona wilayah sendiri.
+        Data prototipe bersumber dari snapshot 22 kecamatan Kabupaten Boyolali.
+      </p>
+    </div>
+  </main>
+  <script src="/static/js/login.js"></script>
+</body>
+</html>
