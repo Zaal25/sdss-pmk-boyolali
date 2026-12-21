@@ -316,42 +316,52 @@
         <span id="map-meta-text">Sistem Proyeksi Spasial WGS84 &bull; Wilayah Administrasi 22 Kecamatan</span>
       </div>
 
-      <!-- Formal Cartographic Legend -->
-      <div class="gov-carto-legend" aria-label="Legenda zona risiko PMK">
-        <div class="legend-header">
-          <span class="legend-title">Klasifikasi Zona Risiko PMK</span>
+      <!-- Cartographic Legend (pop-up) -->
+      <div class="map-legend">
+        <button type="button" class="legend-toggle" id="btn-legend-toggle"
+                aria-expanded="false" aria-controls="map-legend-panel">
+          <span class="legend-toggle-icon" aria-hidden="true">i</span>
+          <span>Legenda</span>
+        </button>
+        <div class="map-legend-panel hidden" id="map-legend-panel"
+             role="dialog" aria-label="Legenda zona risiko PMK">
+          <button type="button" class="legend-close" id="btn-legend-close"
+                  aria-label="Tutup legenda">&times;</button>
+          <div class="legend-header">
+            <span class="legend-title">Klasifikasi Zona Risiko PMK</span>
+          </div>
+          <div class="legend-rows">
+            <div class="legend-row">
+              <span class="swatch swatch-sangat-tinggi" aria-hidden="true"></span>
+              <div class="legend-desc">
+                <strong>Zona Sangat Tinggi <span class="legend-range" id="legend-range-sangat-tinggi">(0.75–1.00)</span></strong>
+                <span>Prioritas 1: Karantina Lokal & Vaksinasi Darurat Ring 1</span>
+              </div>
+            </div>
+            <div class="legend-row">
+              <span class="swatch swatch-tinggi" aria-hidden="true"></span>
+              <div class="legend-desc">
+                <strong>Zona Tinggi <span class="legend-range" id="legend-range-tinggi">(0.50–0.75)</span></strong>
+                <span>Prioritas 2: Vaksinasi Darurat & Pembatasan Lalu Lintas</span>
+              </div>
+            </div>
+            <div class="legend-row">
+              <span class="swatch swatch-sedang" aria-hidden="true"></span>
+              <div class="legend-desc">
+                <strong>Zona Sedang <span class="legend-range" id="legend-range-sedang">(0.25–0.50)</span></strong>
+                <span>Prioritas 3: Buffer Zone & Surveilans Aktif</span>
+              </div>
+            </div>
+            <div class="legend-row">
+              <span class="swatch swatch-rendah" aria-hidden="true"></span>
+              <div class="legend-desc">
+                <strong>Zona Rendah <span class="legend-range" id="legend-range-rendah">(0.00–0.25)</span></strong>
+                <span>Wilayah Terkendali: Pengetatan Biosekuriti Mandiri</span>
+              </div>
+            </div>
+          </div>
+          <p class="legend-note">Pola arsir dan ketebalan batas membantu membedakan zona bagi pengguna dengan gangguan penglihatan warna.</p>
         </div>
-        <div class="legend-rows">
-          <div class="legend-row">
-            <span class="swatch swatch-sangat-tinggi" aria-hidden="true"></span>
-            <div class="legend-desc">
-              <strong>Zona Sangat Tinggi <span class="legend-range" id="legend-range-sangat-tinggi">(0.75–1.00)</span></strong>
-              <span>Prioritas 1: Karantina Lokal & Vaksinasi Darurat Ring 1</span>
-            </div>
-          </div>
-          <div class="legend-row">
-            <span class="swatch swatch-tinggi" aria-hidden="true"></span>
-            <div class="legend-desc">
-              <strong>Zona Tinggi <span class="legend-range" id="legend-range-tinggi">(0.50–0.75)</span></strong>
-              <span>Prioritas 2: Vaksinasi Darurat & Pembatasan Lalu Lintas</span>
-            </div>
-          </div>
-          <div class="legend-row">
-            <span class="swatch swatch-sedang" aria-hidden="true"></span>
-            <div class="legend-desc">
-              <strong>Zona Sedang <span class="legend-range" id="legend-range-sedang">(0.25–0.50)</span></strong>
-              <span>Prioritas 3: Buffer Zone & Surveilans Aktif</span>
-            </div>
-          </div>
-          <div class="legend-row">
-            <span class="swatch swatch-rendah" aria-hidden="true"></span>
-            <div class="legend-desc">
-              <strong>Zona Rendah <span class="legend-range" id="legend-range-rendah">(0.00–0.25)</span></strong>
-              <span>Wilayah Terkendali: Pengetatan Biosekuriti Mandiri</span>
-            </div>
-          </div>
-        </div>
-        <p class="legend-note">Pola arsir dan ketebalan batas membantu membedakan zona bagi pengguna dengan gangguan penglihatan warna.</p>
       </div>
     </main>
   </div>

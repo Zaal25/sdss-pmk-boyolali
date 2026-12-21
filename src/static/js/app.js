@@ -4264,6 +4264,42 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("btn-logout")?.addEventListener("click", handleLogout);
   }
 
+  function bindLegendEvents() {
+    const toggle = document.getElementById("btn-legend-toggle");
+    const panel = document.getElementById("map-legend-panel");
+    const close = document.getElementById("btn-legend-close");
+    if (!toggle || !panel) return;
+
+    const setLegendOpen = (open) => {
+      panel.classList.toggle("hidden", !open);
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open) {
+        close?.focus();
+      } else {
+        toggle.focus();
+      }
+    };
+
+    toggle.addEventListener("click", () => {
+      setLegendOpen(panel.classList.contains("hidden"));
+    });
+    close?.addEventListener("click", () => setLegendOpen(false));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !panel.classList.contains("hidden")) {
+        setLegendOpen(false);
+      }
+    });
+    document.addEventListener("click", (event) => {
+      const wrapper = panel.parentElement;
+      if (
+        !panel.classList.contains("hidden") &&
+        !wrapper?.contains(event.target)
+      ) {
+        setLegendOpen(false);
+      }
+    });
+  }
+
   // ========================================================
   // 12. ERROR TOAST & LOAD DATA
   // ========================================================
@@ -4424,6 +4460,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   bindLoginForm();
   bindAuthEvents();
+  bindLegendEvents();
   bindCaseEvents();
   bindTernakEvents();
   bindVaksinasiEvents();
