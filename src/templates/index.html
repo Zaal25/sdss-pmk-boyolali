@@ -48,13 +48,6 @@
   <div class="app-layout">
     <!-- Sidebar -->
     <aside class="gov-sidebar">
-      <button type="button" class="sidebar-collapse" id="btn-sidebar-collapse"
-              aria-label="Ciutkan panel samping" aria-expanded="true"
-              title="Ciutkan panel samping">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-          <polyline points="15 18 9 12 15 6"></polyline>
-        </svg>
-      </button>
       <!-- Authenticated Session / Role -->
       <section class="session-card hidden" id="session-card" aria-label="Sesi pengguna">
         <div class="session-avatar" id="session-avatar" aria-hidden="true">-</div>
@@ -313,10 +306,11 @@
     <main class="gov-map-container">
       <div id="map"></div>
 
-      <button type="button" class="sidebar-expand hidden" id="btn-sidebar-expand"
-              aria-label="Buka panel samping" title="Buka panel samping">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-          <polyline points="9 18 15 12 9 6"></polyline>
+      <button type="button" class="sidebar-toggle" id="btn-sidebar-toggle"
+              aria-label="Ciutkan panel samping" aria-expanded="true"
+              title="Ciutkan panel samping">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"></polyline>
         </svg>
       </button>
 

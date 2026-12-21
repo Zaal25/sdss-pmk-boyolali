@@ -200,28 +200,6 @@ body {
   transition: width 0.25s ease, opacity 0.2s ease;
 }
 
-.sidebar-collapse {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: #ffffff;
-  color: var(--gov-navy);
-  cursor: pointer;
-}
-
-.sidebar-collapse:hover,
-.sidebar-collapse:focus-visible {
-  background: #eef2f7;
-}
-
 .app-layout.sidebar-collapsed .gov-sidebar {
   width: 0 !important;
   opacity: 0;
@@ -229,7 +207,7 @@ body {
   pointer-events: none;
 }
 
-.sidebar-expand {
+.sidebar-toggle {
   position: absolute;
   top: 52px;
   left: 12px;
@@ -247,9 +225,17 @@ body {
   cursor: pointer;
 }
 
-.sidebar-expand:hover,
-.sidebar-expand:focus-visible {
+.sidebar-toggle:hover,
+.sidebar-toggle:focus-visible {
   background: #eef2f7;
+}
+
+.sidebar-toggle svg {
+  transition: transform 0.25s ease;
+}
+
+.app-layout.sidebar-collapsed .sidebar-toggle svg {
+  transform: rotate(180deg);
 }
 
 /* Authenticated Session Card */
@@ -2694,8 +2680,7 @@ path.zone-sangat-tinggi {
   .laporan-overlay,
   .manage-overlay,
   .model-overlay,
-  .sidebar-collapse,
-  .sidebar-expand,
+  .sidebar-toggle,
   .btn-print {
     display: none !important;
   }

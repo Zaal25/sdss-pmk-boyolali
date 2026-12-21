@@ -4246,11 +4246,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   function applySidebarCollapsed(collapsed) {
     const layout = document.querySelector(".app-layout");
-    const collapse = document.getElementById("btn-sidebar-collapse");
-    const expand = document.getElementById("btn-sidebar-expand");
+    const toggle = document.getElementById("btn-sidebar-toggle");
     layout?.classList.toggle("sidebar-collapsed", Boolean(collapsed));
-    collapse?.setAttribute("aria-expanded", String(!collapsed));
-    expand?.classList.toggle("hidden", !collapsed);
+    if (toggle) {
+      const label = collapsed ? "Buka panel samping" : "Ciutkan panel samping";
+      toggle.setAttribute("aria-expanded", String(!collapsed));
+      toggle.setAttribute("aria-label", label);
+      toggle.setAttribute("title", label);
+    }
     try {
       localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? "1" : "0");
     } catch (error) {
@@ -4270,13 +4273,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     applySidebarCollapsed(collapsed);
 
-    document.getElementById("btn-sidebar-collapse")?.addEventListener("click", () => {
-      applySidebarCollapsed(true);
-      document.getElementById("btn-sidebar-expand")?.focus();
-    });
-    document.getElementById("btn-sidebar-expand")?.addEventListener("click", () => {
-      applySidebarCollapsed(false);
-      document.getElementById("btn-sidebar-collapse")?.focus();
+    document.getElementById("btn-sidebar-toggle")?.addEventListener("click", () => {
+      const layout = document.querySelector(".app-layout");
+      const nowCollapsed = !layout?.classList.contains("sidebar-collapsed");
+      applySidebarCollapsed(nowCollapsed);
+      document.getElementById("btn-sidebar-toggle")?.focus();
     });
   }
 
