@@ -422,23 +422,6 @@
         <div class="login-status" id="login-status" role="status" aria-live="polite"></div>
       </form>
 
-      {% set host_name = (request.host or '').split(':')[0].lower() %}
-      {% if host_name in ('127.0.0.1', 'localhost') or request.args.get('demo') == '1' %}
-      <details class="login-demo">
-        <summary>Akun demo untuk pengujian</summary>
-        <ul>
-          <li><code>admin_sdss</code> / <code>sdss123</code> — Admin Program</li>
-          <li><code>kadis_pmk</code> / <code>sdss123</code> — Kepala Dinas</li>
-          <li><code>analis_ai</code> / <code>sdss123</code> — Analis Data</li>
-          <li><code>petugas_selo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
-          <li><code>petugas_ampel</code> / <code>sdss123</code> — Petugas Puskeswan</li>
-          <li><code>petugas_cepogo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
-          <li><code>petugas_simo</code> / <code>sdss123</code> — Petugas Puskeswan</li>
-          <li><code>peternak_contoh</code> / <code>sdss123</code> — Peternak</li>
-        </ul>
-      </details>
-      {% endif %}
-
       <p class="login-footnote">
         Akses peternak dibatasi pada ringkasan zona wilayah sendiri.
         Data prototipe bersumber dari snapshot 22 kecamatan Kabupaten Boyolali.
