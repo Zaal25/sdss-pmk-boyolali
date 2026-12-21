@@ -422,6 +422,8 @@
         <div class="login-status" id="login-status" role="status" aria-live="polite"></div>
       </form>
 
+      {% set host_name = (request.host or '').split(':')[0].lower() %}
+      {% if host_name in ('127.0.0.1', 'localhost') or request.args.get('demo') == '1' %}
       <details class="login-demo">
         <summary>Akun demo untuk pengujian</summary>
         <ul>
@@ -435,6 +437,7 @@
           <li><code>peternak_contoh</code> / <code>sdss123</code> — Peternak</li>
         </ul>
       </details>
+      {% endif %}
 
       <p class="login-footnote">
         Akses peternak dibatasi pada ringkasan zona wilayah sendiri.
